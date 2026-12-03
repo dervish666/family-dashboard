@@ -301,5 +301,9 @@ popup.js|s/^  else {$/  {/|the demo in a real dashboard still says Calendars che
 popup.js|s/^  else if (ex.checked_at) foot.push(checkedAt(ex));$/  if (ex.checked_at) foot.push(checkedAt(ex));/|the demo in a real dashboard still says School info checked on the School card
 engine/engine.js|s/demoInHa: DEMO .. !!HA.hass()/demoInHa: DEMO/|the demo page with no Home Assistant says Demo data too, and the docs' screenshots change
 card.js|s/margin-top: 6px; max-width: 300px; margin-left: auto; }/margin-top: 6px; }/|a long status line runs left into the countdown chips
+editor.js|s/this._forms.liveBtn.disabled = !hasSource;/this._forms.liveBtn.disabled = false;/|Switch to live calendars is clickable with no calendar picked
+editor.js|s/delete c.demo;/c.demo = true;/|clicking Switch to live calendars leaves demo on
+editor.js|s/const houseLook = sc.demoCast ? cast\[cast.length - 1\]/const houseLook = sc.demoCast ? cast[0]/|Match creatures to scene does not put Domo on the household
+editor.js|s/this._forms.err.style.display = errMsg ? "block" : "none";/this._forms.err.style.display = "none";/|a config error is hidden in the editor
 EOF
 echo "ok: all $n sabotaged copies failed the check"

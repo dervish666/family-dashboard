@@ -160,17 +160,39 @@ function makeForm(schema, onChange) {
 
 const EDITOR_STYLE = `
   :host { display: block; }
+  .banner { border-radius: 12px; padding: 12px 14px; margin: 0 0 16px; font-size: 13px; line-height: 1.4; }
+  .setup { background: var(--secondary-background-color, #f4f6f8); border: 1px solid var(--primary-color, #03a9f4); }
+  .setup h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--primary-text-color, #222); }
+  .setup p { margin: 0 0 10px; color: var(--secondary-text-color, #555); }
+  .err { background: rgba(201, 89, 74, .12); border: 1px solid #C9594A; color: var(--primary-text-color, #222); font-weight: 500; }
   .sec { margin: 0 0 18px; }
   .sec > h3 { margin: 0 0 6px; font-size: 15px; font-weight: 500; }
   .hint { margin: 0 0 10px; color: var(--secondary-text-color); font-size: 13px; }
+  .match-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 0; }
+  .match-row .hint { margin: 0; flex: 1; min-width: 180px; }
   .person { border: 1px solid var(--divider-color, #ddd); border-radius: 12px; padding: 10px 12px 12px; margin: 0 0 10px; }
-  .phead { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; }
-  .phead b { flex: 1; font-weight: 500; }
+  .phead { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; flex-wrap: wrap; }
+  .phead b { flex: 1; font-weight: 500; min-width: 80px; }
   .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+  .cal-tag { font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px;
+    background: var(--secondary-background-color, #eee); color: var(--secondary-text-color, #666); }
+  .cal-tag.ok { background: rgba(63, 163, 77, .16); color: var(--primary-text-color, #222); }
+  details.opt { border: 1px solid var(--divider-color, #ddd); border-radius: 12px; padding: 0 12px; margin: 0 0 12px; }
+  details.opt[open] { padding-bottom: 12px; }
+  details.opt > summary { display: flex; align-items: center; gap: 8px; padding: 11px 0; cursor: pointer;
+    font-size: 15px; font-weight: 500; list-style: none; }
+  details.opt > summary::-webkit-details-marker { display: none; }
+  details.opt > summary::before { content: "▸"; font-size: 12px; color: var(--secondary-text-color, #666); width: 12px; flex: none; }
+  details.opt[open] > summary::before { content: "▾"; }
+  details.opt > summary > span:first-child { flex: 1; }
+  .badge { font-size: 12px; font-weight: 500; padding: 2px 9px; border-radius: 999px;
+    background: var(--secondary-background-color, #eee); color: var(--secondary-text-color, #666); }
+  .badge.on { background: rgba(3, 169, 244, .14); color: var(--primary-text-color, #222); }
   button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 16px; cursor: pointer;
     border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color, #222); }
   button.add { color: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); }
-  button:disabled { opacity: .35; cursor: default; }
+  button.primary { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: #fff; font-weight: 500; padding: 6px 14px; }
+  button:disabled { opacity: .4; cursor: default; }
   .plain label { display: block; margin: 0 0 8px; }
   .plain label > span:first-child { display: block; font-size: 12px; color: var(--secondary-text-color, #666); }
   .plain label.check { display: flex; gap: 8px; align-items: center; flex-direction: row-reverse; justify-content: flex-end; }
@@ -198,18 +220,53 @@ class FamilyDashboardCardEditor extends HTMLElement {
     const mask = people.map(function (p) { return p && p.school ? 1 : 0; }).join("");
     const nt = this._tiles().length;
     if (!this._forms || this._forms.n !== people.length || this._forms.week !== withWeek || this._forms.mask !== mask || this._forms.nt !== nt) this._build(people.length, withWeek, mask, nt);
-    let eff = null; try { eff = normalize(this._config); } catch (e) { eff = null; }
+    let eff = null, errMsg = "";
+    try { eff = normalize(this._config); } catch (e) { eff = null; errMsg = e && e.message ? e.message.replace(/^family-dashboard-card:\s*/, "") : String(e); }
     const sensors = eff ? eff.sensors : Object.assign({}, this._config.sensors);
-    this._forms.top.set({ scene: this._config.scene || SCENES[0].id, demo: this._config.demo === true });
+    if (this._forms.err) {
+      this._forms.err.style.display = errMsg ? "block" : "none";
+      this._forms.err.textContent = errMsg ? "Check config: " + errMsg : "";
+    }
+    const calPeople = people.filter(function (p) { const v = p && (p.calendar != null ? p.calendar : p.calendars); return v != null && v !== "" && [].concat(v).length > 0; }).length;
+    const hasSource = calPeople > 0 || !!(this._config.sensors && this._config.sensors.week);
+    const isDemo = this._config.demo === true;
+    if (this._forms.setup) {
+      this._forms.setup.style.display = isDemo || !hasSource ? "block" : "none";
+      if (isDemo) {
+        this._forms.setupSteps.textContent = calPeople > 0
+          ? calPeople + " of " + people.length + " people have a calendar. Rename anyone you like below, then switch to live calendars."
+          : "1. Rename your household under People and pick at least one calendar. 2. Switch to live calendars (or turn off Demo cast).";
+        this._forms.liveBtn.style.display = "";
+        this._forms.liveBtn.disabled = !hasSource;
+      } else if (!hasSource) {
+        this._forms.setupSteps.textContent = "Pick at least one calendar under People below, or turn Demo cast back on to preview.";
+        this._forms.liveBtn.style.display = "none";
+      }
+    }
+    this._forms.top.set({ scene: this._config.scene || SCENES[0].id, demo: isDemo });
     // which animals suit the chosen scene (the scene module's creatures list)
     const sc = SCENE_BY_ID[this._config.scene || SCENES[0].id];
     if (this._forms.suits) this._forms.suits.textContent = sc && sc.creatures ? "Animals that suit the " + sc.label.toLowerCase() + ": " +
       sc.creatures.filter(function (id) { return CREATURE[id] && CREATURE[id].editor; }).map(function (id) { return CREATURE[id].label; }).join(", ") + "." : "";
     this._forms.sensors.set(sensors);
     const c0 = this._config, dueV = c0.due;
-    this._forms.extras.set({ announcement: c0.announcement || "", announcement_title: c0.announcement_title || "", due: typeof dueV === "string" ? dueV : dueV && dueV.entity || "",
+    const dueId = typeof dueV === "string" ? dueV : dueV && dueV.entity || "";
+    this._forms.extras.set({ announcement: c0.announcement || "", announcement_title: c0.announcement_title || "", due: dueId,
       announcement_crier: c0.announcement_crier !== false, announcement_sound: c0.announcement_sound === true, announcement_clear: c0.announcement_clear === true,
       announcement_late: c0.announcement_late == null ? "" : String(c0.announcement_late) });
+    if (this._forms.badges) {
+      const sKeys = (withWeek ? ["week"] : []).concat(SENSOR_FIELDS.map(function (f) { return f[0]; }));
+      const setKeys = sKeys.filter(function (k) { return !!(sensors && sensors[k]); });
+      const sb = this._forms.badges.sensors;
+      sb.textContent = !setKeys.length ? "Off" : setKeys.length === 1 && setKeys[0] === "weather" ? "Weather set" : setKeys.length + " set";
+      sb.className = "badge" + (setKeys.length ? " on" : "");
+      const eb = this._forms.badges.extras, exCount = (c0.announcement ? 1 : 0) + (dueId ? 1 : 0);
+      eb.textContent = exCount === 2 ? "2 set" : c0.announcement ? "Announcement" : dueId ? "Due times" : "Off";
+      eb.className = "badge" + (exCount ? " on" : "");
+      const tb = this._forms.badges.tiles;
+      tb.textContent = nt ? nt + " of " + MAX_TILES : "Off";
+      tb.className = "badge" + (nt ? " on" : "");
+    }
     const self = this;
     this._tileShown = this._tiles().map(function (t, i) {
       const o = typeof t === "string" ? { entity: t } : t || {}, sh = { entity: o.entity || "", label: o.label == null ? "" : String(o.label), icon: o.icon || "",
@@ -225,6 +282,7 @@ class FamilyDashboardCardEditor extends HTMLElement {
     this._shown = [];
     people.forEach(function (p, i) {
       const cal = p.calendar != null ? p.calendar : p.calendars;
+      const calList = cal == null || cal === "" ? [] : [].concat(cal).filter(Boolean);
       // School sensors: the person's own, else the v1.1.0 sensors.timetable / lunch normalize()
       // gave them, so a legacy card shows what it reads.
       const ep = eff && eff.people[i], shown = {}, nm = p.name == null ? "" : String(p.name);
@@ -237,23 +295,53 @@ class FamilyDashboardCardEditor extends HTMLElement {
       self._shown[i] = shown;
       const data = { timetable: shown.timetable, lunch: shown.lunch, birthday: shown.birthday, name: nm, role: p.adult || p.role === "adult" ? "adult" : "kid",
         look: EDITOR_LOOKS.indexOf(p.look) >= 0 ? p.look : p.look || LOOKS[i % 6], col: hexRgb(/^#[0-9a-f]{6}$/i.test(p.col || "") ? p.col : PALETTE[i % PALETTE.length]),
-        person_letter: typeof p.letter === "string" ? p.letter : "", calendar: cal == null || cal === "" ? [] : [].concat(cal), accessories: ACCESSORIES.filter(function (a) { return p[a]; }), school: !!p.school };
+        person_letter: typeof p.letter === "string" ? p.letter : "", calendar: calList, accessories: ACCESSORIES.filter(function (a) { return p[a]; }), school: !!p.school };
       // the household's form has none of these, so its changes never rewrite them
       if (i === people.length - 1 && people.length > 1) HOUSE_HIDES.forEach(function (k) { delete data[k]; });
       self._forms.people[i].set(data);
       self._forms.heads[i].querySelector(".dot").style.background = /^#[0-9a-f]{6}$/i.test(p.col || "") ? p.col : PALETTE[i % PALETTE.length];
       self._forms.heads[i].querySelector("b").textContent = (p.name || "Unnamed") + (i === people.length - 1 && people.length > 1 ? " (household)" : "");
+      const ct = self._forms.heads[i].querySelector(".cal-tag");
+      if (ct) {
+        ct.textContent = calList.length ? calList.length + (calList.length === 1 ? " calendar" : " calendars") : "No calendar";
+        ct.className = "cal-tag" + (calList.length ? " ok" : "");
+      }
     });
   }
   _tiles() { return Array.isArray(this._config.status_tiles) ? this._config.status_tiles : []; }
   _build(n, withWeek, mask, nt) {
-    const self = this, sr = this.shadowRoot;
+    const self = this, sr = this.shadowRoot, prevF = this._forms;
+    const c0 = this._config || {}, s0 = c0.sensors || {};
+    const hasExtraSensors = withWeek || SENSOR_FIELDS.some(function (f) { return f[0] !== "weather" && !!s0[f[0]]; });
+    const hasExtras = !!(c0.announcement || (typeof c0.due === "string" ? c0.due : c0.due && c0.due.entity));
+    const openSensors = prevF && prevF.secSensors ? !!prevF.secSensors.open : hasExtraSensors;
+    const openExtras = prevF && prevF.secExtras ? !!prevF.secExtras.open : hasExtras;
+    const openTiles = (prevF && prevF.secTiles ? !!prevF.secTiles.open : false) || nt > 0;
     sr.innerHTML = "<style>" + EDITOR_STYLE + "</style>";
-    const F = { n: n, week: withWeek, mask: mask, nt: nt, people: [], heads: [], tiles: [], theads: [], all: [] };
+    const F = { n: n, week: withWeek, mask: mask, nt: nt, people: [], heads: [], tiles: [], theads: [], badges: {}, all: [] };
     function sec(title, hint) {
       const s = document.createElement("div"); s.className = "sec";
       s.innerHTML = "<h3>" + title + "</h3>" + (hint ? '<p class="hint">' + hint + "</p>" : ""); sr.appendChild(s); return s;
     }
+    function optSec(title, hint, isOpen) {
+      const d = document.createElement("details"); d.className = "opt"; d.open = !!isOpen;
+      const sum = document.createElement("summary");
+      const cap = document.createElement("span"); cap.textContent = title;
+      const badge = document.createElement("span"); badge.className = "badge";
+      sum.appendChild(cap); sum.appendChild(badge); d.appendChild(sum);
+      if (hint) { const p = document.createElement("p"); p.className = "hint"; p.textContent = hint; d.appendChild(p); }
+      sr.appendChild(d);
+      return { el: d, badge: badge };
+    }
+    F.err = document.createElement("div"); F.err.className = "banner err"; F.err.style.display = "none";
+    sr.appendChild(F.err);
+    F.setup = document.createElement("div"); F.setup.className = "banner setup"; F.setup.style.display = "none";
+    const sh = document.createElement("h3"); sh.textContent = "Quick setup";
+    F.setupSteps = document.createElement("p");
+    F.liveBtn = document.createElement("button"); F.liveBtn.className = "primary"; F.liveBtn.textContent = "Switch to live calendars";
+    F.liveBtn.addEventListener("click", function () { self._goLive(); });
+    F.setup.appendChild(sh); F.setup.appendChild(F.setupSteps); F.setup.appendChild(F.liveBtn);
+    sr.appendChild(F.setup);
     F.top = makeForm(TOP_SCHEMA, function (d) {
       const c = clone(self._config);
       if (d.demo) c.demo = true; else delete c.demo;
@@ -267,12 +355,16 @@ class FamilyDashboardCardEditor extends HTMLElement {
     const draftNote = drafts.length ? "The " + drafts.join(" and ").toLowerCase() + (drafts.length > 1 ? " are drafts" : " is a draft") + ": it may change before it is finished. " : "";
     const ss = sec("Scene", blurbs + draftNote + "The demo cast runs on made-up data, so turn it off to see your calendars.");
     ss.appendChild(F.top.el);
-    F.suits = document.createElement("p"); F.suits.className = "hint suits"; ss.appendChild(F.suits);
+    const mrow = document.createElement("div"); mrow.className = "match-row";
+    F.suits = document.createElement("p"); F.suits.className = "hint suits";
+    F.matchBtn = document.createElement("button"); F.matchBtn.className = "add"; F.matchBtn.textContent = "Match creatures to scene";
+    F.matchBtn.addEventListener("click", function () { self._matchScene(); });
+    mrow.appendChild(F.suits); mrow.appendChild(F.matchBtn); ss.appendChild(mrow);
     const ps = sec("People", "One creature each. Give each person their calendar. The last one is the household: bin day and anything nobody owns.");
     for (let i = 0; i < n; i++) {
       const box = document.createElement("div"); box.className = "person";
       const head = document.createElement("div"); head.className = "phead";
-      head.innerHTML = '<span class="dot"></span><b></b>';
+      head.innerHTML = '<span class="dot"></span><b></b><span class="cal-tag"></span>';
       [["Up", -1], ["Down", 1]].forEach(function (b) {
         const bt = document.createElement("button"); bt.textContent = b[0]; bt.disabled = i + b[1] < 0 || i + b[1] >= n;
         bt.addEventListener("click", function () { self._move(i, b[1]); }); head.appendChild(bt); });
@@ -285,25 +377,52 @@ class FamilyDashboardCardEditor extends HTMLElement {
     const add = document.createElement("button"); add.className = "add"; add.textContent = "Add person";
     add.addEventListener("click", function () { self._add(); }); ps.appendChild(add);
     F.sensors = makeForm(sensorSchema(withWeek), function (d) { self._sensors(d); });
-    sec("Sensors", "All optional. Leave one empty and that part of the scene stays off. A sensor that is set but missing says unavailable on the cards. " +
-      "School notes is one sensor for what calendars cannot hold. Its shape is in docs/06-views.md, under \"Everything calendars cannot hold\".").appendChild(F.sensors.el);
+    const sSec = optSec("Optional sensors", "All optional. Leave one empty and that part of the scene stays off. A sensor that is set but missing says unavailable on the cards. " +
+      "School notes is one sensor for what calendars cannot hold (see docs/06-views.md).", openSensors);
+    sSec.el.appendChild(F.sensors.el); F.secSensors = sSec.el; F.badges.sensors = sSec.badge;
     F.extras = makeForm(EXTRA_SCHEMA, function (d) { self._extras(d); });
-    sec("Announcements and due times", "A banner in the sky while the announcement entity holds text, and a town crier who walks out and reads a new one aloud on a scroll. A row of chips for a sensor whose items attribute lists { label, due, person }. Empty means off.").appendChild(F.extras.el);
-    const ts = sec("Status tiles", "Up to " + MAX_TILES + " small tiles under the corner hint, one per entity: a number fills the icon in its threshold colour, on and off use their two colours. A tap opens the entity in Home Assistant.");
+    const eSec = optSec("Announcements and due times", "A banner in the sky while the announcement entity holds text, and a town crier who walks out and reads a new one aloud on a scroll. A row of chips for a sensor whose items attribute lists { label, due, person }. Empty means off.", openExtras);
+    eSec.el.appendChild(F.extras.el); F.secExtras = eSec.el; F.badges.extras = eSec.badge;
+    const tSec = optSec("Status tiles", "Up to " + MAX_TILES + " small tiles under the corner hint, one per entity: a number fills the icon in its threshold colour, on and off use their two colours. A tap opens the entity in Home Assistant.", openTiles);
+    F.secTiles = tSec.el; F.badges.tiles = tSec.badge;
     for (let i = 0; i < nt; i++) {
       const box = document.createElement("div"); box.className = "person";
       const head = document.createElement("div"); head.className = "phead"; head.innerHTML = "<b></b>";
       const rm = document.createElement("button"); rm.textContent = "Remove";
       rm.addEventListener("click", function () { self._tileRemove(i); }); head.appendChild(rm);
       const f = makeForm(TILE_SCHEMA, function (d) { self._tile(i, d); });
-      box.appendChild(head); box.appendChild(f.el); ts.appendChild(box);
+      box.appendChild(head); box.appendChild(f.el); tSec.el.appendChild(box);
       F.tiles.push(f); F.theads.push(head);
     }
     const addT = document.createElement("button"); addT.className = "add"; addT.textContent = "Add tile"; addT.disabled = nt >= MAX_TILES;
-    addT.addEventListener("click", function () { self._tileAdd(); }); ts.appendChild(addT);
+    addT.addEventListener("click", function () { self._tileAdd(); }); tSec.el.appendChild(addT);
     F.all = [F.top, F.sensors, F.extras].concat(F.people, F.tiles);
     this._forms = F;
     if (this._hass) F.all.forEach(function (f) { f.hass(self._hass); });
+  }
+  _goLive() {
+    const c = clone(this._config);
+    delete c.demo;
+    this._emit(c);
+  }
+  _matchScene() {
+    const sc = SCENE_BY_ID[this._config.scene || SCENES[0].id];
+    if (!sc) return;
+    const c = clone(this._config), people = clone(this._people()), last = people.length - 1;
+    const cast = Array.isArray(sc.demoCast) && sc.demoCast.length ? sc.demoCast
+      : (sc.creatures || []).filter(function (id) { return CREATURE[id] && CREATURE[id].editor; });
+    if (!cast.length) return;
+    const houseLook = sc.demoCast ? cast[cast.length - 1] : cast.indexOf("snail") >= 0 ? "snail" : cast[last % cast.length];
+    const pool = sc.demoCast && cast.length > 1 ? cast.slice(0, -1)
+      : cast.filter(function (id) { return id !== houseLook; });
+    const pickFrom = pool.length ? pool : cast;
+    people.forEach(function (p, i) {
+      const look = last > 0 && i === last ? houseLook : pickFrom[i % pickFrom.length];
+      p.look = look;
+      if (LOOK_TG[look]) p.tg = LOOK_TG[look]; else delete p.tg;
+    });
+    c.people = people;
+    this._emit(c);
   }
   _person(i, d) {
     const c = clone(this._config), people = clone(this._people()), p = people[i];

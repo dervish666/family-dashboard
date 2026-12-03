@@ -748,7 +748,7 @@ views:
             grid_options: { columns: 6, rows: auto }
 
           - type: custom:mushroom-light-card
-            entity: light.ivy_lamp
+            entity: light.kid_3_lamp
             name: Kid 3's lamp
             icon: mdi:lightbulb-variant-outline
             use_light_color: false
@@ -758,7 +758,7 @@ views:
             grid_options: { columns: 6, rows: auto }
 
           - type: custom:mushroom-light-card
-            entity: light.ivy_main
+            entity: light.kid_3_main
             name: Kid 3's main
             icon: mdi:ceiling-light-outline
             use_light_color: false
@@ -768,7 +768,7 @@ views:
             grid_options: { columns: 6, rows: auto }
 
           - type: custom:mushroom-light-card
-            entity: light.mia_main
+            entity: light.kid_2_main
             name: Kid 2's
             icon: mdi:ceiling-light-outline
             use_light_color: false
@@ -1258,7 +1258,7 @@ views:
             grid_options: { columns: 6, rows: auto }
 
           - type: custom:mushroom-light-card
-            entity: light.ivy_lamp
+            entity: light.kid_3_lamp
             name: Kid 3's lamp
             icon: mdi:lightbulb-variant-outline
             use_light_color: false
@@ -1268,7 +1268,7 @@ views:
             grid_options: { columns: 6, rows: auto }
 
           - type: custom:mushroom-light-card
-            entity: light.ivy_main
+            entity: light.kid_3_main
             name: Kid 3's main
             icon: mdi:ceiling-light-outline
             use_light_color: false
@@ -1278,7 +1278,7 @@ views:
             grid_options: { columns: 6, rows: auto }
 
           - type: custom:mushroom-light-card
-            entity: light.mia_main
+            entity: light.kid_2_main
             name: Kid 2's
             icon: mdi:ceiling-light-outline
             use_light_color: false

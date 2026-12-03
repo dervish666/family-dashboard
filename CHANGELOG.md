@@ -3,6 +3,23 @@
 One section per release, newest first. The full notes for each are on the
 [releases page](https://github.com/dervish666/family-dashboard/releases).
 
+## 1.10.4 (2026-12-03)
+
+Editor
+- Quick setup banner while **Demo cast** is on or no calendar is assigned, with a one-click
+  **Switch to live calendars** button once a calendar is picked.
+- Inline config error banner at the top of the editor when a setting is invalid.
+- **Match creatures to scene** button to recast the household to creatures suited to the chosen
+  scene (including the space station's six aliens) without losing names or calendars.
+- Per-person calendar count badges in the **People** headers, and collapsible **Optional sensors**,
+  **Announcements and due times**, and **Status tiles** sections with live status pills.
+
+Docs and Home Assistant setup
+- README rewritten with a 5-minute no-YAML Quick Start and a setup-level guide up front.
+- Drop-in Home Assistant package (`homeassistant/packages/family_dashboard_extras.yaml`) for
+  announcements, postie letters, and optional due times.
+- Anonymized leftover light entity IDs in `homeassistant/dashboards/wall-panel.yaml`.
+
 ## 1.10.3 (2026-11-20)
 
 Card
