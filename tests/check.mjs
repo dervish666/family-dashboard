@@ -404,6 +404,26 @@ eq([house.name, house.adult, house.glasses], ["Our house", true, true], "editor:
 const noLook = { people: [{ name: "Ann", calendar: "calendar.ann" }, { name: "Bo" }, { name: "Home", calendar: "calendar.family" }] };
 const nl = type(editor(noLook), 2, "Name", "Our home").people[2];
 eq(nl.look == null ? m.normalize(noLook).people[2].look : nl.look, m.normalize(noLook).people[2].look, "editor: an edit keeps a look-less person's drawn animal");
+// Quick setup banner, config error banner, Match creatures to scene, and collapsible optional sections.
+const qsEmpty = editor({ demo: true, people: [{ name: "Sam" }, { name: "Home" }], sensors: { weather: "weather.home", week: null } });
+eq([qsEmpty._forms.setup.style.display, qsEmpty._forms.liveBtn.disabled, qsEmpty._forms.err.style.display], ["block", true, "none"],
+  "editor: quick setup banner shows in demo mode with Switch to live calendars disabled when no calendar is picked");
+const qsReady = editor({ demo: true, people: [{ name: "Sam", calendar: "calendar.sam" }, { name: "Home" }], sensors: { weather: "weather.home" } });
+eq([qsReady._forms.setup.style.display, qsReady._forms.liveBtn.disabled, qsReady._forms.secSensors.open, qsReady._forms.badges.sensors.textContent],
+  ["block", false, false, "Weather set"], "editor: quick setup enables Switch to live calendars once a calendar is picked, and sensors starts collapsed with Weather set");
+qsReady._forms.liveBtn.on.click();
+const liveCfg = sent[sent.length - 1];
+eq([liveCfg.demo, qsReady._forms.setup.style.display], [undefined, "none"], "editor: clicking Switch to live calendars turns demo off and hides the quick setup banner");
+const badEd = editor({ people: [{ name: "Sam", calendar: "calendar.sam" }, { name: "Home" }], dates: { birthdays: { Sam: "1990-03-14" } } });
+ok(badEd._forms.err.style.display === "block" && /Sam's birthday/.test(badEd._forms.err.textContent), "editor: an invalid config shows the validation error banner");
+const stEd = editor({ scene: "station", people: [{ name: "Sam", calendar: "calendar.sam", look: "crow" }, { name: "Jo", look: "otter" }, { name: "Home", calendar: "calendar.family", look: "snail" }] });
+stEd._forms.matchBtn.on.click();
+const stMatched = sent[sent.length - 1];
+eq([stMatched.people.map(function (p) { return p.look; }), stMatched.people[0].name, stMatched.people[0].calendar],
+  [["alien_tetra", "alien_rock", "alien_dome"], "Sam", "calendar.sam"], "editor: Match creatures to scene assigns station aliens (Domo on household) and keeps names and calendars");
+const exEd = editor({ people: [{ name: "Sam", calendar: "calendar.sam" }, { name: "Home" }], announcement: "input_text.family_announcement", status_tiles: [{ entity: "light.porch", icon: "bulb" }] });
+eq([exEd._forms.secExtras.open, exEd._forms.badges.extras.textContent, exEd._forms.secTiles.open, exEd._forms.badges.tiles.textContent],
+  [true, "Announcement", true, "1 of 4"], "editor: configured optional sections open automatically with their counts");
 document.createElement = domWas.create; document.createTextNode = domWas.text;
 delete globalThis.HTMLElement.prototype.attachShadow; delete globalThis.HTMLElement.prototype.dispatchEvent;
 

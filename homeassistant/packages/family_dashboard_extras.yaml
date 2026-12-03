@@ -1,0 +1,160 @@
+# Family Dashboard extras: Announcements (with Town Crier) & Postie Letters.
+#
+# Drop-in Home Assistant package — nothing to merge by hand into configuration.yaml
+# or scripts.yaml.
+#
+# Install:
+#   1. Make sure configuration.yaml loads packages:
+#        homeassistant:
+#          packages: !include_dir_named packages
+#   2. Copy this file to /config/packages/family_dashboard_extras.yaml.
+#   3. Optional: update the recipient names in script.family_send_letter below to
+#      match your household, and uncomment the Due Times sensor if you want it.
+#   4. Restart Home Assistant.
+#   5. In the Family Dashboard card editor:
+#        - Announcements and due times -> Announcement entity: input_text.family_announcement
+#        - Optional sensors -> Letter helper for everyone:     input_text.family_letter
+#
+# Need the full multi-view wall panel, school timetables, Music Assistant or printer
+# setup? See homeassistant/configuration.example.yaml and docs/01-any-tablet.md.
+
+input_text:
+  # Announcement banner & town crier (card: announcement: input_text.family_announcement).
+  # Type anything to keep it up until cleared, or run script.family_announce to show
+  # a timed message ("minutes|sender|text"). initial: "" clears stale messages on restart.
+  family_announcement:
+    name: Family announcement
+    icon: mdi:bullhorn
+    max: 255
+    initial: ""
+
+  # Postie letters (card: sensors.letter: input_text.family_letter).
+  # Type "Kid 1: tea's at six" or run script.family_send_letter from a phone.
+  # No initial: so unread letters survive a restart.
+  family_letter:
+    name: Family letter
+    icon: mdi:email-outline
+    max: 255
+
+script:
+  family_announce:
+    alias: "Family: announce on the wall"
+    description: >-
+      Shows a message on the Family Dashboard (and sends the town crier out to
+      read it) for a set number of minutes, then clears it. Empties the helper
+      first so repeating the same words still triggers the town crier.
+    icon: mdi:bullhorn-outline
+    mode: restart
+    fields:
+      message:
+        name: Message
+        description: What to announce
+        required: true
+        example: Dinner's in ten minutes
+        selector:
+          text: {}
+      sender:
+        name: From
+        description: Optional — a name from your card's people list
+        selector:
+          text: {}
+      minutes:
+        name: Duration (minutes)
+        description: How long the announcement stays up
+        default: 30
+        selector:
+          number:
+            min: 1
+            max: 1440
+    sequence:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.family_announcement
+        data:
+          value: ""
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.family_announcement
+        data:
+          value: "{{ (minutes | default(30) | int) ~ '|' ~ (sender | default('')) ~ '|' ~ message }}"
+      - delay:
+          minutes: "{{ minutes | default(30) | int }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.family_announcement
+        data:
+          value: ""
+
+  family_send_letter:
+    alias: "Family: send a letter"
+    description: >-
+      Pick a recipient, type a note, and press Run. The postie delivers it on the
+      wall dashboard; opening that person's card and tapping Got it clears it.
+    icon: mdi:email-fast
+    mode: single
+    fields:
+      recipient:
+        name: To
+        description: Who the postie carries it to (match names in your card)
+        required: true
+        default: House
+        selector:
+          select:
+            custom_value: true
+            options:
+              - Parent 1
+              - Parent 2
+              - Kid 1
+              - Kid 2
+              - Kid 3
+              - House
+            mode: dropdown
+      message:
+        name: Message
+        required: true
+        example: Tea's at 6
+        selector:
+          text: {}
+    sequence:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.family_letter
+        data:
+          value: >-
+            {{ ((recipient | default('House')) ~ ': ' ~ (message | trim))[:state_attr('input_text.family_letter', 'max') | int(255)] }}
+
+# ── Optional: Due times chip row (card: due: sensor.due_times) ──────────────
+# Uncomment this block if you have a Home Assistant To-Do list (e.g. todo.family)
+# and want upcoming/overdue items shown as countdown chips in the sky.
+# Put a person's name in a to-do item's description to assign it to them; leave
+# the description blank to show it on the household's card.
+#
+# template:
+#   - trigger:
+#       - trigger: homeassistant
+#         event: start
+#       - trigger: time_pattern
+#         minutes: "/5"
+#     action:
+#       - action: todo.get_items
+#         target:
+#           entity_id: todo.family
+#         data:
+#           status: needs_action
+#         response_variable: todo
+#       - variables:
+#           people: ["Parent 1", "Parent 2", "Kid 1", "Kid 2", "Kid 3"]
+#           rows: >-
+#             {% set ns = namespace(r=[]) %}
+#             {% for i in todo['todo.family']['items'] if i.due is defined %}
+#               {% set who = i.description if i.description in people else '' %}
+#               {% set ns.r = ns.r + [{'label': i.summary, 'due': i.due, 'person': who}] %}
+#             {% endfor %}
+#             {{ ns.r }}
+#     sensor:
+#       - name: Due Times
+#         unique_id: family_due_times
+#         icon: mdi:clock-alert-outline
+#         state: "{{ rows | count }}"
+#         attributes:
+#           items: "{{ rows }}"
