@@ -31,8 +31,8 @@ canvas#world { display: block; position: absolute; left: 0; top: 0; touch-action
 .key.on.loose { left: 40px; top: auto; bottom: 30px; width: auto; height: auto; padding: 8px 18px; border-radius: 999px;
   background: rgba(255, 255, 255, .96); color: #26352C; font: 600 20px Fredoka, sans-serif; }
 
-#hud { position: absolute; left: 40px; top: 22px; pointer-events: none; color: var(--hud); }
-#clock { font-size: 88px; font-weight: 600; line-height: 1; letter-spacing: -.02em; }
+#hud { position: absolute; left: 40px; top: 22px; pointer-events: none; color: var(--hud); contain: layout style; }
+#clock { font-size: 88px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 #date { font-size: 26px; font-weight: 500; margin-top: 4px; }
 #next { font-size: 22px; margin-top: 8px; color: var(--hud-soft); }
 #clock .temp { font-size: 34px; font-weight: 500; margin-left: 16px; vertical-align: 40px; color: var(--hud-soft); }
@@ -106,21 +106,22 @@ canvas#world { display: block; position: absolute; left: 0; top: 0; touch-action
 
 #scrim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: var(--scrim);
   display: flex; align-items: center; justify-content: center; opacity: 0; visibility: hidden;
-  pointer-events: none; transition: opacity .22s ease-out, visibility 0s linear .22s; }
+  pointer-events: none; will-change: opacity; transition: opacity .18s ease-in, visibility 0s linear .18s; }
 #scrim.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .22s ease-out, visibility 0s; }
 #card:focus { outline: none; }
 #card { width: 1080px; max-width: calc(100% - 48px); height: 660px; max-height: calc(100% - 48px);
   background: var(--paper); border-radius: 32px; display: flex; overflow: hidden;
-  box-shadow: 0 24px 60px rgba(20, 44, 30, .35);
-  transform: translateY(24px) scale(.96); transition: transform .32s cubic-bezier(.2, 1.3, .4, 1); }
-#scrim.open #card { transform: none; }
+  box-shadow: 0 24px 60px rgba(20, 44, 30, .35); will-change: transform;
+  transform: translateY(20px) scale(.96); transition: transform .18s cubic-bezier(.4, 0, 1, 1); }
+#scrim.open #card { transform: none; transition: transform .32s cubic-bezier(.2, 1.25, .38, 1); }
 #face { width: 320px; flex: none; display: flex; flex-direction: column; align-items: center;
   padding: 40px 24px 28px; box-sizing: border-box; }
 #portrait { width: 240px; height: 240px; }
 #who { font-size: 52px; font-weight: 600; margin: 10px 0 0; line-height: 1.05; color: #26352C; }
 #sum { font-size: 22px; margin: 8px 0 0; color: #3E5146; text-align: center; }
 #done { margin-top: auto; font: 600 24px Fredoka, sans-serif; color: #26352C;
-  background: rgba(255, 255, 255, .78); border: 0; border-radius: 999px; padding: 16px 48px; }
+  background: rgba(255, 255, 255, .78); border: 0; border-radius: 999px; padding: 16px 48px;
+  cursor: pointer; transition: transform .12s ease-out, background-color .15s; }
 #done:active { transform: scale(.97); }
 #done:focus { outline: none; }
 #done:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 7px #1F5FBF; }
@@ -181,7 +182,8 @@ canvas#world { display: block; position: absolute; left: 0; top: 0; touch-action
 .px.long { font-size: 26px; }
 .pg { display: flex; align-items: center; flex-wrap: wrap; }
 .pgot { font: 600 22px Fredoka, sans-serif; color: #fff; background: #C9503F; border: 0; border-radius: 999px;
-  padding: 12px 36px; margin-right: 16px; cursor: pointer; box-shadow: 0 3px 0 #9E3F36; }
+  padding: 12px 36px; margin-right: 16px; cursor: pointer; box-shadow: 0 3px 0 #9E3F36;
+  transition: transform .1s ease-out, box-shadow .1s ease-out; }
 .pgot:active { transform: translateY(2px); box-shadow: 0 1px 0 #9E3F36; }
 .pg span { font-size: 16px; color: #7A6A58; padding: 6px 0; }
 .post.done { padding: 10px 16px; background: var(--paper-2); box-shadow: none; animation: none; font-size: 18px; color: var(--ink-soft); }
@@ -214,7 +216,7 @@ canvas#world { display: block; position: absolute; left: 0; top: 0; touch-action
 .fd.narrow .px { font-size: 26px; }
 .fd.narrow .px.long { font-size: 21px; }
 .fd.narrow .pgot { font-size: 20px; padding: 10px 28px; }
-@media (prefers-reduced-motion: reduce) { #card, #scrim { transition: none; } .dchip.now, .ann, .ann .dic, .post, .pe { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #card, #scrim, #scrim.open #card, #done, .pgot, .tile { transition: none; } .dchip.now, .ann, .ann .dic, .post, .pe { animation: none; } }
 `;
 
 const MARKUP = `<div class="fd">

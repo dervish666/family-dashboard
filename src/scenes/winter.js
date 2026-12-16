@@ -513,6 +513,14 @@ function setup(S) {
   gg.fillStyle = gr; gg.fillRect(0, 0, 48, 48);
   A.carolSpr = carolSprites();
   A.signSpr = signSprite();
+  A.allBulbs = G.bulbs.concat(G.treeBulbs);
+  A.sunset = canvas(1, 160); var sgg = A.sunset.getContext("2d"), sgr = sgg.createLinearGradient(0, 0, 0, 160);
+  sgr.addColorStop(0, "rgba(255,150,120,0)"); sgr.addColorStop(0.6, "rgba(255,140,110,.34)"); sgr.addColorStop(1, "rgba(255,170,140,0)");
+  sgg.fillStyle = sgr; sgg.fillRect(0, 0, 1, 160);
+  var nh = Math.max(1, Math.round(G.HZ + 10));
+  A.nightSky = canvas(1, nh); var ngg = A.nightSky.getContext("2d"), ngr = ngg.createLinearGradient(0, 0, 0, nh);
+  ngr.addColorStop(0, "rgba(8,12,46,.55)"); ngr.addColorStop(0.7, "rgba(12,18,56,.28)"); ngr.addColorStop(1, "rgba(20,26,66,0)");
+  ngg.fillStyle = ngr; ngg.fillRect(0, 0, 1, nh);
   void S;
 }
 function nearFam(S, x, y, d) {
@@ -562,10 +570,8 @@ function update(dt, S) {
 function under(ctx, time, S) {
   if (!A) return;
   var i, p = G.pond, D0 = S.DARK || 0;
-  if (D0 > 0 && D0 < 1) {                                                                        // a pink sunset over the hills
-    var sa = Math.sin(D0 * Math.PI) * 0.34, sg = ctx.createLinearGradient(0, G.HZ - 120, 0, G.HZ + 40);
-    sg.addColorStop(0, "rgba(255,150,120,0)"); sg.addColorStop(0.6, "rgba(255,140,110," + sa.toFixed(3) + ")"); sg.addColorStop(1, "rgba(255,170,140,0)");
-    ctx.fillStyle = sg; ctx.fillRect(0, G.HZ - 120, G.W, 160);
+  if (D0 > 0 && D0 < 1 && A.sunset) {                                                              // a pink sunset over the hills
+    ctx.globalAlpha = Math.sin(D0 * Math.PI); ctx.drawImage(A.sunset, 0, G.HZ - 120, G.W, 160); ctx.globalAlpha = 1;
   }
   ctx.fillStyle = "#FFFFFF";
   for (i = 0; i < G.glints.length; i++) { var gl = G.glints[i], tw = Math.sin(time * 1.7 + gl.ph * 3);
@@ -595,12 +601,12 @@ function back(ctx, time, S) {
   // sparks from the anvil
   ctx.fillStyle = "#FFD27A"; for (i = 0; i < A.sparks.length; i++) { var sp = A.sparks[i]; ctx.globalAlpha = Math.min(1, sp.life * 3); ctx.fillRect(sp.x - 1, sp.y - 1, 2, 2); }
   ctx.globalAlpha = 1;
-  bulbs(ctx, time, D, 1);
+  if (D < 0.98) bulbs(ctx, time, D, 1);
   robin(ctx, time, S, asleep);
 }
 // The bulbs on the strings and the tree, a slow chase; lit = 1 draws them, the glow is light().
 function bulbs(ctx, time, D, lit) {
-  var all = G.bulbs.concat(G.treeBulbs), i;
+  var all = A.allBulbs, i;
   for (i = 0; i < all.length; i++) { var bl = all[i], on = 0.55 + 0.45 * Math.sin(time * 2.2 + bl.ph);
     ctx.globalAlpha = (0.55 + 0.45 * D) * (0.4 + 0.6 * on) * lit; ctx.fillStyle = bl.c; ctx.beginPath(); ctx.arc(bl.x, bl.y, 2.3, 0, 7); ctx.fill(); }
   ctx.globalAlpha = 1;
@@ -669,8 +675,7 @@ function light(ctx, time, S) {
   if (!A) return;
   var D = S.DARK, i, W = G.W;
   if (D <= 0.02) return;
-  var ng = ctx.createLinearGradient(0, 0, 0, G.HZ + 10); ng.addColorStop(0, "rgba(8,12,46,.55)"); ng.addColorStop(0.7, "rgba(12,18,56,.28)"); ng.addColorStop(1, "rgba(20,26,66,0)");   // a deep blue night sky
-  ctx.globalAlpha = D; ctx.fillStyle = ng; ctx.fillRect(0, 0, W, G.HZ + 10);
+  ctx.globalAlpha = D; ctx.drawImage(A.nightSky, 0, 0, W, G.HZ + 10);
   ctx.fillStyle = "rgba(30,50,120,.1)"; ctx.fillRect(0, G.B + 30, W, G.H - G.B);                        // moonlight blues the snow
   ctx.fillStyle = "#FFFFFF";
   for (i = 0; i < A.stars.length; i++) { var st = A.stars[i], tw = 0.55 + 0.45 * Math.sin(time * 1.4 + st.ph), ss = st.s * 1.3; ctx.globalAlpha = D * tw * 0.9; ctx.fillRect(st.x - ss / 2, st.y - ss / 2, ss, ss);
@@ -692,7 +697,7 @@ function light(ctx, time, S) {
   var f = G.forge, fl = 0.75 + 0.25 * Math.sin(time * 9) * Math.sin(time * 5.3);                  // the forge, flickering
   ctx.globalAlpha = Math.min(1, 0.25 + D) * fl; ctx.drawImage(A.glow, f.x - 40, f.y - 36, 80, 70);
   ctx.globalAlpha = D * 0.6 * fl; ctx.drawImage(A.glow, f.x - 50, f.y + 10, 100, 30);
-  var all = G.bulbs.concat(G.treeBulbs);
+  var all = A.allBulbs;
   for (i = 0; i < all.length; i++) { var bl = all[i], on = 0.55 + 0.45 * Math.sin(time * 2.2 + bl.ph); ctx.globalAlpha = D * 0.7 * on; ctx.drawImage(A.glow, bl.x - 7, bl.y - 7, 14, 14); }
   var sr = G.star; ctx.globalAlpha = D * (0.8 + 0.2 * Math.sin(time * 2)); ctx.drawImage(A.glow, sr.x - 22, sr.y - 22, 44, 44);
   ctx.globalAlpha = D * 0.45; ctx.drawImage(A.glow, G.tree.x - 70, G.tree.y - 130, 140, 150);

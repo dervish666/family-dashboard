@@ -18,7 +18,7 @@
 //
 // No village population: school and away duties go out through the airlock, off the left
 // edge. The swimmers dive in the hydroponics pool.
-import { rand, pick, rr, rimmed, canvas, mix, shade, aoShadow } from "../engine/draw.js";
+import { rand, pick, rr, rimmed, canvas, mix, shade, aoShadow, damp } from "../engine/draw.js";
 import { around } from "../engine/route.js";
 
 var G = null;
@@ -590,6 +590,32 @@ function setup(S) {
     fg.beginPath(); fg.moveTo(fx, fy); var lx = fx + Math.cos(fa) * 22, ly = fy + Math.sin(fa) * 22; fg.lineTo(lx, ly);
     for (var fk = 0.3; fk < 1; fk += 0.25) { var mx = fx + (lx - fx) * fk, my = fy + (ly - fy) * fk; fg.moveTo(mx, my); fg.lineTo(mx + Math.cos(fa - 0.7) * 6, my + Math.sin(fa - 0.7) * 6); fg.moveTo(mx, my); fg.lineTo(mx + Math.cos(fa + 0.7) * 6, my + Math.sin(fa + 0.7) * 6); } fg.stroke(); }
   A.flare = null; A.hex = null; A.beam = null;
+  // Pre-baked closed airlock door, hologram beam, and aurora ray (eliminates per-frame gradients and closed-door vector work)
+  var lh = G.lockHole, ld = G.DPR || 1, dc = canvas(Math.ceil(lh.w * ld), Math.ceil(lh.h * ld)), dg0 = dc.getContext("2d");
+  dg0.scale(ld, ld);
+  var dgr = dg0.createLinearGradient(0, 0, lh.w, 0); dgr.addColorStop(0, "#E3E4F4"); dgr.addColorStop(1, "#C3C6E2");
+  dg0.fillStyle = dgr; rr(dg0, 0, 0, lh.w, lh.h, lh.r); dg0.fill();
+  dg0.strokeStyle = "rgba(94,99,146,.5)"; dg0.lineWidth = 1.5; rr(dg0, 6, 6, lh.w - 12, lh.h - 10, lh.r - 6); dg0.stroke();
+  var lcx = lh.w / 2;
+  dg0.fillStyle = METAL_D; dg0.beginPath(); dg0.arc(lcx, 32, 17, 0, 7); dg0.fill();
+  dg0.fillStyle = "#4A4F86"; dg0.beginPath(); dg0.arc(lcx, 32, 13, 0, 7); dg0.fill();
+  dg0.fillStyle = "#F4C95D"; dg0.beginPath(); dg0.arc(lcx + 3, 35, 3.5, 0, 7); dg0.fill();
+  dg0.fillStyle = "rgba(255,255,255,.4)"; dg0.beginPath(); dg0.arc(lcx - 4, 27, 4, 0, 7); dg0.fill();
+  dg0.strokeStyle = CORAL; dg0.lineWidth = 3.5; dg0.beginPath(); dg0.arc(lcx, 70, 12, 0, 7); dg0.stroke();
+  A.doorBase = dc;
+  var dcFull = canvas(dc.width, dc.height), dfg = dcFull.getContext("2d");
+  dfg.drawImage(dc, 0, 0); dfg.scale(ld, ld);
+  dfg.strokeStyle = CORAL; dfg.lineWidth = 2.5; dfg.beginPath();
+  for (var lk = 0; lk < 3; lk++) { var la = lk * Math.PI / 3; dfg.moveTo(lcx + Math.cos(la) * 12, 70 + Math.sin(la) * 12); dfg.lineTo(lcx - Math.cos(la) * 12, 70 - Math.sin(la) * 12); }
+  dfg.stroke();
+  dfg.fillStyle = INKY; dfg.beginPath(); dfg.arc(lcx, 70, 3, 0, 7); dfg.fill();
+  A.doorClosed = dcFull;
+  A.holoBeam = canvas(110, 120); var hbg = A.holoBeam.getContext("2d"), hbr = hbg.createLinearGradient(0, 120, 0, 0);
+  hbr.addColorStop(0, "rgba(140,239,245,.45)"); hbr.addColorStop(1, "rgba(140,239,245,0)");
+  hbg.fillStyle = hbr; hbg.beginPath(); hbg.moveTo(43, 120); hbg.lineTo(3, 10); hbg.lineTo(107, 10); hbg.lineTo(67, 120); hbg.closePath(); hbg.fill();
+  A.auroraRay = canvas(12, 36); var arg = A.auroraRay.getContext("2d"), agr = arg.createLinearGradient(0, 34, 0, 2);
+  agr.addColorStop(0, "rgba(140,255,190,.9)"); agr.addColorStop(1, "rgba(190,140,255,0)");
+  arg.strokeStyle = agr; arg.lineWidth = 6; arg.lineCap = "round"; arg.beginPath(); arg.moveTo(6, 34); arg.lineTo(6, 2); arg.stroke();
   void S;
 }
 function nearFam(S, x, y, d) { for (var i = 0; i < S.fam.length; i++) { var t = S.fam[i]; if (Math.abs(t.x - x) + Math.abs(t.y - y) < d) return t; } return null; }
@@ -637,7 +663,7 @@ function update(dt, S) {
   // the drone: bobs about over the plants by day, spraying them now and then
   var dr = A.drone; dr.ph += dt; dr.wait -= dt; dr.spray = Math.max(0, dr.spray - dt);
   if (dr.wait < 0) { dr.tx = asleep ? G.garden.x + 70 : G.garden.x + rand(-90, 90); dr.wait = rand(3, 6); if (!asleep && Math.random() < 0.5) dr.spray = 1.6; }
-  dr.x += ((dr.tx || dr.x) - dr.x) * Math.min(1, dt * 1.2);
+  dr.x = damp(dr.x, dr.tx || dr.x, 1.2, dt);
   dr.y = G.garden.y - (asleep ? 110 : 160) + Math.sin(dr.ph * 2) * 4;
   // a courier bot zips across the corridor door now and then
   A.courierT -= dt; if (A.courierT < 0 && !A.courier && !asleep) { A.courier = { k: 0, dir: Math.random() < 0.5 ? 1 : -1 }; A.courierT = rand(10, 24); }
@@ -676,8 +702,8 @@ function back(ctx, time, S) {
   // the ships
   for (i = 0; i < A.ships.length; i++) ship(ctx, A.ships[i], time);
   if (A.comet) { var cm = A.comet; ctx.lineCap = "round";
-    [[90, 1.5, ".25"], [50, 2.5, ".5"], [20, 3, ".95"]].forEach(function (q) { ctx.strokeStyle = "rgba(200,240,255," + q[2] + ")"; ctx.lineWidth = q[1];
-      ctx.beginPath(); ctx.moveTo(cm.x, cm.y); ctx.lineTo(cm.x + q[0], cm.y - q[0] * 0.29); ctx.stroke(); });
+    for (i = 0; i < COMET_TAILS.length; i++) { var q = COMET_TAILS[i]; ctx.strokeStyle = q[2]; ctx.lineWidth = q[1];
+      ctx.beginPath(); ctx.moveTo(cm.x, cm.y); ctx.lineTo(cm.x + q[0], cm.y - q[0] * 0.29); ctx.stroke(); }
     ctx.fillStyle = "#FFFFFF"; ctx.beginPath(); ctx.arc(cm.x, cm.y, 2.6, 0, 7); ctx.fill(); }
   // meteor shower
   ctx.lineCap = "round";
@@ -712,20 +738,24 @@ function back(ctx, time, S) {
   drone(ctx, time, S);
   void D;
 }
+var NEBULA_CFG = [[0.2, 0.5, 260, 0, 0.05], [0.55, 0.35, 300, 1, -0.04], [0.85, 0.6, 240, 2, 0.03], [0.38, 0.8, 220, 2, -0.03], [0.7, 0.2, 260, 0, 0.04]];
+var COMET_TAILS = [[90, 1.5, "rgba(200,240,255,.25)"], [50, 2.5, "rgba(200,240,255,.5)"], [20, 3, "rgba(200,240,255,.95)"]];
+var MAP_BLIPS = [[0.2, 0.3], [0.45, 0.7], [0.7, 0.25], [0.85, 0.75]];
+var EQ_COLS = [HOLO, "#E3A6F2", "#F4C95D"];
 function nebulaHaze(ctx, time, a) {
   var W = G.W, SL = G.SILL;
-  [[0.2, 0.5, 260, 0, 0.05], [0.55, 0.35, 300, 1, -0.04], [0.85, 0.6, 240, 2, 0.03], [0.38, 0.8, 220, 2, -0.03], [0.7, 0.2, 260, 0, 0.04]].forEach(function (n, i) {
+  ctx.globalAlpha = Math.min(0.85, a * 0.9);
+  for (var i = 0; i < NEBULA_CFG.length; i++) { var n = NEBULA_CFG[i];
     var x = ((W * n[0] + time * 14 * n[4] * 60) % (W + 400) + W + 400) % (W + 400) - 200, y = SL * n[1] + Math.sin(time * 0.2 + i) * 10;
-    ctx.globalAlpha = Math.min(0.85, a * 0.9); ctx.drawImage(A.haze[n[3]], x - n[2], y - n[2], n[2] * 2, n[2] * 2); });
+    ctx.drawImage(A.haze[n[3]], x - n[2], y - n[2], n[2] * 2, n[2] * 2); }
   ctx.globalAlpha = 1;
 }
 function aurora(ctx, time, a) {
-  var P = G.planet;
-  ctx.save(); ctx.globalAlpha = a * 0.7; ctx.lineCap = "round";
+  var P = G.planet, ray = A.auroraRay;
+  ctx.save(); ctx.globalAlpha = a * 0.7;
   for (var i = 0; i < 18; i++) { var k = i / 17, ang = -2.4 + k * 1.6, bx = P.x + Math.cos(ang) * P.r * 1.02, by = P.y + Math.sin(ang) * P.r * 1.02;
-    var h = 18 + 10 * Math.sin(time * 1.5 + i * 0.8), gr = ctx.createLinearGradient(bx, by, bx + Math.cos(ang) * h, by + Math.sin(ang) * h);
-    gr.addColorStop(0, "rgba(140,255,190,.9)"); gr.addColorStop(1, "rgba(190,140,255,0)");
-    ctx.strokeStyle = gr; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(ang) * h, by + Math.sin(ang) * h); ctx.stroke(); }
+    var h = 18 + 10 * Math.sin(time * 1.5 + i * 0.8);
+    ctx.save(); ctx.translate(bx, by); ctx.rotate(ang + Math.PI / 2); ctx.drawImage(ray, -6, -h - 2, 12, h + 4); ctx.restore(); }
   ctx.restore();
 }
 function ship(ctx, sh, time) {
@@ -800,18 +830,16 @@ function alertRoom(ctx, time, a) {
 // The airlock door: one round-topped leaf with a porthole and a wheel; it slides up into the
 // wall while someone is at it. The lamp beside it blinks amber while it is open.
 function airlockDoor(ctx, time) {
-  var h = G.lockHole, open = A.lock, ease = open * open * (3 - 2 * open), dy = -h.h * 0.92 * ease, x = h.x + h.w / 2;
-  if (ease < 0.999) {
+  var h = G.lockHole, open = A.lock, ease = open * open * (3 - 2 * open);
+  if (ease < 0.001) {
+    ctx.drawImage(A.doorClosed, h.x, h.y, h.w, h.h);
+  } else if (ease < 0.999) {
+    var dy = -h.h * 0.92 * ease, x = h.x + h.w / 2;
     ctx.save(); rr(ctx, h.x, h.y, h.w, h.h, h.r); ctx.clip(); ctx.translate(0, dy);
-    var dg = ctx.createLinearGradient(h.x, 0, h.x + h.w, 0); dg.addColorStop(0, "#E3E4F4"); dg.addColorStop(1, "#C3C6E2");
-    ctx.fillStyle = dg; rr(ctx, h.x, h.y, h.w, h.h, h.r); ctx.fill();
-    ctx.strokeStyle = "rgba(94,99,146,.5)"; ctx.lineWidth = 1.5; rr(ctx, h.x + 6, h.y + 6, h.w - 12, h.h - 10, h.r - 6); ctx.stroke();
-    ctx.fillStyle = METAL_D; ctx.beginPath(); ctx.arc(x, h.y + 32, 17, 0, 7); ctx.fill();                 // the porthole
-    ctx.fillStyle = "#4A4F86"; ctx.beginPath(); ctx.arc(x, h.y + 32, 13, 0, 7); ctx.fill();
-    ctx.fillStyle = "#F4C95D"; ctx.beginPath(); ctx.arc(x + 3, h.y + 35, 3.5, 0, 7); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,.4)"; ctx.beginPath(); ctx.arc(x - 4, h.y + 27, 4, 0, 7); ctx.fill();
-    ctx.strokeStyle = CORAL; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(x, h.y + 70, 12, 0, 7); ctx.stroke();      // the wheel
-    ctx.lineWidth = 2.5; ctx.beginPath(); for (var k = 0; k < 3; k++) { var a = k * Math.PI / 3 + ease * 3; ctx.moveTo(x + Math.cos(a) * 12, h.y + 70 + Math.sin(a) * 12); ctx.lineTo(x - Math.cos(a) * 12, h.y + 70 - Math.sin(a) * 12); } ctx.stroke();
+    ctx.drawImage(A.doorBase, h.x, h.y, h.w, h.h);
+    ctx.strokeStyle = CORAL; ctx.lineWidth = 2.5; ctx.beginPath();
+    for (var k = 0; k < 3; k++) { var a = k * Math.PI / 3 + ease * 3; ctx.moveTo(x + Math.cos(a) * 12, h.y + 70 + Math.sin(a) * 12); ctx.lineTo(x - Math.cos(a) * 12, h.y + 70 - Math.sin(a) * 12); }
+    ctx.stroke();
     ctx.fillStyle = INKY; ctx.beginPath(); ctx.arc(x, h.y + 70, 3, 0, 7); ctx.fill();
     ctx.restore();
   }
@@ -851,8 +879,9 @@ function screens(ctx, time, S) {
   var m = G.map; ctx.save(); ctx.beginPath(); ctx.rect(m.x, m.y, m.w, m.h); ctx.clip();
   ctx.strokeStyle = "rgba(244,201,93,.85)"; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -time * 12; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(m.x + 16, m.y + m.h - 12); ctx.quadraticCurveTo(m.x + m.w * 0.5, m.y + 4, m.x + m.w - 20, m.y + m.h * 0.45); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = HOLO; [[0.2, 0.3], [0.45, 0.7], [0.7, 0.25], [0.85, 0.75]].forEach(function (b, j) { var a = 0.4 + 0.6 * Math.max(0, Math.sin(time * 2 + j * 1.7));
-    ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(m.x + m.w * b[0], m.y + m.h * b[1], 2.5, 0, 7); ctx.fill(); });
+  ctx.fillStyle = HOLO;
+  for (i = 0; i < MAP_BLIPS.length; i++) { var b = MAP_BLIPS[i], ba = 0.4 + 0.6 * Math.max(0, Math.sin(time * 2 + i * 1.7));
+    ctx.globalAlpha = ba; ctx.beginPath(); ctx.arc(m.x + m.w * b[0], m.y + m.h * b[1], 2.5, 0, 7); ctx.fill(); }
   ctx.globalAlpha = 1; ctx.fillStyle = CORAL; ctx.beginPath(); ctx.arc(m.x + m.w - 20, m.y + m.h * 0.45, 4, 0, 7); ctx.fill();
   if (alert && Math.sin(time * 4) > -0.3) { ctx.fillStyle = "rgba(34,38,78,.85)"; ctx.fillRect(m.x, m.y + m.h / 2 - 12, m.w, 24);
     ctx.fillStyle = "#FFB04A"; ctx.font = "600 12px Fredoka"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("SOLAR FLARE \u00b7 SHIELDS UP", m.x + m.w / 2, m.y + m.h / 2 + 0.5); }
@@ -892,12 +921,12 @@ function corridorLife(ctx) {
 function hologram(ctx, time, S) {
   var L = G.lens, x = L.x, y = L.y - 70, fl = 0.85 + 0.15 * Math.sin(time * 17) * Math.sin(time * 2.3);
   ctx.save(); ctx.globalAlpha = 0.8 * fl;
-  var beam = ctx.createLinearGradient(0, L.y, 0, y - 50); beam.addColorStop(0, "rgba(140,239,245,.45)"); beam.addColorStop(1, "rgba(140,239,245,0)");
-  ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(x - 12, L.y); ctx.lineTo(x - 52, y - 40); ctx.lineTo(x + 52, y - 40); ctx.lineTo(x + 12, L.y); ctx.closePath(); ctx.fill();
+  ctx.drawImage(A.holoBeam, x - 55, L.y - 120);
   ctx.strokeStyle = HOLO; ctx.fillStyle = HOLO; ctx.lineWidth = 2;
   ctx.globalAlpha = 0.35 * fl; ctx.drawImage(A.cyan, x - 60, y - 60, 120, 120); ctx.globalAlpha = 0.8 * fl;
   if (A.music > 0.3) {
-    for (var k = 0; k < 9; k++) { var bh = 8 + 36 * (0.5 + 0.5 * Math.sin(time * (2 + k * 0.7) + k)) * A.music; ctx.globalAlpha = 0.85 * fl; ctx.fillStyle = [HOLO, "#E3A6F2", "#F4C95D"][k % 3];
+    ctx.globalAlpha = 0.85 * fl;
+    for (var k = 0; k < 9; k++) { var bh = 8 + 36 * (0.5 + 0.5 * Math.sin(time * (2 + k * 0.7) + k)) * A.music; ctx.fillStyle = EQ_COLS[k % 3];
       ctx.fillRect(x - 40 + k * 9, y + 20 - bh, 6, bh); }
   } else {
     var r = 22, rot = time * 0.6;

@@ -11,7 +11,7 @@
 //
 // Everything is a fraction of the card, so it survives another resolution. Day and night
 // come from the engine's darkness; this scene only adds its own lights over the dusk.
-import { rand, pick, rr, rimmed, canvas, K, prng, aoShadow } from "../engine/draw.js";
+import { rand, pick, rr, rimmed, canvas, K, prng, aoShadow, damp } from "../engine/draw.js";
 
 // ── Geometry, worked out once per size in layout() ─────────────────────────────
 var G = null;
@@ -530,6 +530,28 @@ function setup(S) {
   gg.fillStyle = gr; gg.fillRect(0, 0, 48, 48);
   A.boatSpr = boatSprite();
   A.bandSpr = bandSprites();
+  A.allLamps = G.lamps.concat(G.promLamps);
+  var nPts = Math.floor((G.W + 16) / 16) + 1;
+  A.swashX = new Float32Array(nPts); A.swashY = new Float32Array(nPts); A.swashN = nPts;
+  for (i = 0; i < nPts; i++) A.swashX[i] = -8 + i * 16;
+  A.rainRings = [];
+  for (i = 0; i < 14; i++) { var rry = rand(G.HZ + 20, G.shoreY - 6); A.rainRings.push({ x: rand(foot(uFoot(rry)).x, G.W), y: rry, k: rand(0, 1), s: rand(1.1, 1.8) }); }
+  // Pre-baked gradients & sprites so frames allocate zero CanvasGradients
+  A.sunset = canvas(1, 220); var sgg = A.sunset.getContext("2d"), sgr = sgg.createLinearGradient(0, 0, 0, 220);
+  sgr.addColorStop(0, "rgba(255,150,80,0)"); sgr.addColorStop(0.55, "rgba(255,140,70,.36)"); sgr.addColorStop(1, "rgba(255,170,110,0)");
+  sgg.fillStyle = sgr; sgg.fillRect(0, 0, 1, 220);
+  var nh = Math.max(1, Math.round(G.HZ));
+  A.nightSky = canvas(1, nh); var ngg = A.nightSky.getContext("2d"), ngr = ngg.createLinearGradient(0, 0, 0, nh);
+  ngr.addColorStop(0, "rgba(6,10,40,.55)"); ngr.addColorStop(0.7, "rgba(10,16,50,.3)"); ngr.addColorStop(1, "rgba(20,24,60,0)");
+  ngg.fillStyle = ngr; ngg.fillRect(0, 0, 1, nh);
+  A.moon = canvas(144, 144); var mgg = A.moon.getContext("2d"), mhr = mgg.createRadialGradient(72, 72, 14, 72, 72, 70);
+  mhr.addColorStop(0, "rgba(255,245,210,.4)"); mhr.addColorStop(1, "rgba(255,245,210,0)");
+  mgg.fillStyle = mhr; mgg.beginPath(); mgg.arc(72, 72, 70, 0, 7); mgg.fill();
+  mgg.fillStyle = "#FFF8DC"; mgg.beginPath(); mgg.arc(72, 72, 17, 0, 7); mgg.fill();
+  mgg.fillStyle = "rgba(230,222,190,.7)"; mgg.beginPath(); mgg.arc(67, 69, 3.5, 0, 7); mgg.arc(78, 77, 2.5, 0, 7); mgg.fill();
+  A.beam = canvas(128, 32); var bgg = A.beam.getContext("2d"), bgr = bgg.createLinearGradient(0, 0, 128, 0);
+  bgr.addColorStop(0, "rgba(255,240,190,.55)"); bgr.addColorStop(1, "rgba(255,240,190,0)");
+  bgg.fillStyle = bgr; bgg.beginPath(); bgg.moveTo(0, 14); bgg.lineTo(128, 0); bgg.lineTo(128, 28); bgg.closePath(); bgg.fill();
   void S;
 }
 
@@ -549,7 +571,7 @@ function update(dt, S) {
       gl.ph += dt * (7 + wind * 4); gl.x += (gl.v + (gl.v > 0 ? 1 : -1) * wind * 20) * dt; gl.y += Math.sin(A.t * 0.6 + gl.ph * 0.1) * 6 * dt;
       if (gl.x < -40) gl.x = G.W + 40; if (gl.x > G.W + 40) gl.x = -40;
       if (gl.land && Math.abs(gl.x - gl.land.x) < 14) { gl.mode = "walk"; gl.x = gl.land.x; gl.y = gl.land.y; gl.tx = gl.x; gl.ty = gl.y; gl.wait = rand(2, 5); gl.land = null; gl.v = 0; }
-      else if (gl.land) { gl.y += (gl.land.y - gl.y) * Math.min(1, dt * 1.2); gl.v = (gl.land.x > gl.x ? 1 : -1) * 70; }
+      else if (gl.land) { gl.y = damp(gl.y, gl.land.y, 1.2, dt); gl.v = (gl.land.x > gl.x ? 1 : -1) * 70; }
     } else {
       gl.peck = Math.max(0, gl.peck - dt);
       var near = nearFam(S, gl.x, gl.y, 95);
@@ -588,6 +610,10 @@ function update(dt, S) {
   // the boat drifts along the horizon, and stays in when it storms
   var b = A.boat; b.x += b.v * (0.6 + wind) * dt; b.ph += dt; if (b.x > G.W + 60) b.x = G.W * 0.34;
   for (i = 0; i < A.crests.length; i++) { var cr = A.crests[i]; cr.x += (6 + 26 * wind) * dt * (0.4 + (cr.y - G.HZ) / (G.shoreY - G.HZ)); if (cr.x > G.W + 30) cr.x = foot(uFoot(cr.y)).x; }
+  if ((WX.rain || 0) > 0.1 && A.rainRings) {
+    for (i = 0; i < A.rainRings.length; i++) { var rg = A.rainRings[i]; rg.k += dt * rg.s;
+      if (rg.k >= 1) { rg.k -= 1; rg.y = rand(G.HZ + 20, G.shoreY - 6); rg.x = rand(foot(uFoot(rg.y)).x, G.W); } }
+  }
   // the band plays while the music does (and a little in the evening, for the promenade)
   A.band += ((S.music || 0) > 0.5 && !asleep ? 1 : 0) * dt * 3 - dt * 1.5; A.band = Math.max(0, Math.min(1, A.band));
   if (A.band > 0.6) { A.note -= dt;
@@ -618,10 +644,8 @@ function under(ctx, time, S) {
   ctx.moveTo(sh.x - 40, sh.y); ctx.lineTo(sh.x - 40, sh.y - 92); ctx.lineTo(sh.x, sh.y - 124); ctx.lineTo(sh.x + 40, sh.y - 92); ctx.lineTo(sh.x + 40, sh.y); ctx.closePath();
   ctx.clip("evenodd");
   var D0 = S.DARK || 0;
-  if (D0 > 0 && D0 < 1) {                                                           // the sunset on the sky and the water
-    var sa = Math.sin(D0 * Math.PI) * 0.36, sg = ctx.createLinearGradient(0, G.HZ - 130, 0, G.HZ + 90);
-    sg.addColorStop(0, "rgba(255,150,80,0)"); sg.addColorStop(0.55, "rgba(255,140,70," + sa.toFixed(3) + ")"); sg.addColorStop(1, "rgba(255,170,110,0)");
-    ctx.fillStyle = sg; ctx.fillRect(0, G.HZ - 130, W, 220);
+  if (D0 > 0 && D0 < 1 && A.sunset) {                                               // the sunset on the sky and the water
+    ctx.globalAlpha = Math.sin(D0 * Math.PI); ctx.drawImage(A.sunset, 0, G.HZ - 130, W, 220); ctx.globalAlpha = 1;
   }
   if (D0 > 0) { ctx.fillStyle = "rgba(6,14,44," + (0.3 * D0).toFixed(3) + ")"; ctx.fillRect(0, G.HZ, W, G.shoreY + 30 - G.HZ); }   // the sea goes dark
   // crests and glints, more and whiter with the wind
@@ -633,20 +657,24 @@ function under(ctx, time, S) {
   if (S.DARK < 0.5) { ctx.fillStyle = "rgba(255,255,240,.55)";                              // a little watery sun on the sea
     for (i = 0; i < 12; i++) { var gx = W * 0.58 + Math.sin(i * 12.9) * W * 0.12, gy = G.HZ + 10 + ((i * 37) % 100) * (G.shoreY - G.HZ - 30) / 100, tw = Math.sin(time * 3 + i * 1.7);
       if (tw > 0.65) ctx.fillRect(gx - 1.5, gy - 0.6, 3 + tw * 2, 1.2); } }
-  if ((WX.rain || 0) > 0.1) { ctx.strokeStyle = "rgba(255,255,255," + (0.4 * WX.rain).toFixed(2) + ")"; ctx.lineWidth = 1; ctx.beginPath();     // rain rings on the sea
-    for (i = 0; i < 14; i++) { var ry = rand(G.HZ + 20, G.shoreY - 6), rx = rand(foot(uFoot(ry)).x, W), rk = (ry - G.HZ) / (G.shoreY - G.HZ);
-      ctx.moveTo(rx + 4 + 4 * rk, ry); ctx.ellipse(rx, ry, 4 + 4 * rk, 1.2 + rk, 0, 0, 7); } ctx.stroke(); }
-  // the swash: water running up the wet sand and back, a foam line on its edge
-  var pts = [];
-  for (x = -8; x <= W + 8; x += 16) pts.push([x, shore(x) + swash(x, time, S)]);
+  if ((WX.rain || 0) > 0.1 && A.rainRings) { ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 1;     // smooth expanding rain rings on the sea
+    for (i = 0; i < A.rainRings.length; i++) { var rg = A.rainRings[i], rk = (rg.y - G.HZ) / (G.shoreY - G.HZ), rx = (1.5 + rg.k * (5 + 4 * rk));
+      ctx.globalAlpha = 0.45 * WX.rain * (1 - rg.k); ctx.beginPath(); ctx.ellipse(rg.x, rg.y, rx, rx * 0.26, 0, 0, 7); ctx.stroke(); }
+    ctx.globalAlpha = 1; }
+  // the swash: water running up the wet sand and back, a foam line on its edge (tide computed once per frame)
+  var nowD = S.now(), hrs = nowD.getHours() + nowD.getMinutes() / 60, tideOff = Math.cos(hrs / 12.42 * Math.PI * 2) * 9 + 6;
+  var swBig = 10 * (1 + 1.4 * wind + 1.2 * (WX.storm || 0));
+  var sxA = A.swashX, syA = A.swashY, sn = A.swashN;
+  for (i = 0; i < sn; i++) { x = sxA[i];
+    syA[i] = shore(x) + tideOff + Math.max(0, Math.sin(time * 0.9 + x / 260)) * swBig + Math.sin(time * 0.37 + x / 400) * 3; }
   ctx.fillStyle = "rgba(140,190,172,.78)"; ctx.beginPath(); ctx.moveTo(-8, G.shoreY - 30);
-  for (i = 0; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  for (i = 0; i < sn; i++) ctx.lineTo(sxA[i], syA[i]);
   ctx.lineTo(W + 8, G.shoreY - 30); ctx.closePath(); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 2.5; ctx.beginPath();
-  for (i = 0; i < pts.length; i++) { if (i) ctx.lineTo(pts[i][0], pts[i][1]); else ctx.moveTo(pts[i][0], pts[i][1]); }
+  for (i = 0; i < sn; i++) { if (i) ctx.lineTo(sxA[i], syA[i]); else ctx.moveTo(sxA[i], syA[i]); }
   ctx.stroke();
   ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = 1.5; ctx.beginPath();          // the next wave coming in
-  for (i = 0; i < pts.length; i++) { var y2 = pts[i][1] - 12 - 6 * Math.sin(time * 0.9 + pts[i][0] / 260 + 1.6); if (i) ctx.lineTo(pts[i][0], y2); else ctx.moveTo(pts[i][0], y2); }
+  for (i = 0; i < sn; i++) { var y2 = syA[i] - 12 - 6 * Math.sin(time * 0.9 + sxA[i] / 260 + 1.6); if (i) ctx.lineTo(sxA[i], y2); else ctx.moveTo(sxA[i], y2); }
   ctx.stroke();
   // the waves slapping the sea wall: foam along its foot, bursting up now and then
   var big = 1 + 1.6 * wind + 1.5 * (WX.storm || 0);
@@ -670,8 +698,10 @@ function back(ctx, time, S) {
   else if (c.hide > 0 && !asleep) {                                                  // two eyes peeping out of the sand
     ctx.fillStyle = "#2B2433"; ctx.beginPath(); ctx.arc(c.x - 3, c.y - 2, 1.6, 0, 7); ctx.arc(c.x + 3, c.y - 2, 1.6, 0, 7); ctx.fill(); }
   // the gulls; at night the flyers roost on the pavilion's roof and the promenade railing
-  if (asleep) { var pv = G.pav, t1 = top(0.12);
-    [[pv.x - 30, pv.y - pv.h - 8, 1], [pv.x + 34, pv.y - pv.h - 8, -1], [t1.x - 2, t1.y - 12, 1]].forEach(function (r) { gullStand(ctx, r[0], r[1], S.depth(r[1]) * 0.75, r[2], false, true, 0); }); }
+  if (asleep) { var pv = G.pav, t1 = top(0.12), ry = pv.y - pv.h - 8, rs = S.depth(ry) * 0.75;
+    gullStand(ctx, pv.x - 30, ry, rs, 1, false, true, 0);
+    gullStand(ctx, pv.x + 34, ry, rs, -1, false, true, 0);
+    gullStand(ctx, t1.x - 2, t1.y - 12, S.depth(t1.y - 12) * 0.75, 1, false, true, 0); }
   for (i = 0; i < A.gulls.length; i++) { var g = A.gulls[i];
     if (g.mode === "fly" && asleep) continue;
     if (g.mode === "fly") gullFly(ctx, g.x, g.y, g.s * (0.7 + 0.3 * (g.y / G.HZ)), Math.sin(g.ph), g.v >= 0 ? 1 : -1);
@@ -764,38 +794,35 @@ function light(ctx, time, S) {
   if (!A) return;
   var D = S.DARK, i, W = G.W;
   if (D <= 0.02) return;
-  var ng = ctx.createLinearGradient(0, 0, 0, G.HZ); ng.addColorStop(0, "rgba(6,10,40,.55)"); ng.addColorStop(0.7, "rgba(10,16,50,.3)"); ng.addColorStop(1, "rgba(20,24,60,0)");   // the sky goes deep blue
-  ctx.globalAlpha = D; ctx.fillStyle = ng; ctx.fillRect(0, 0, W, G.HZ);
+  ctx.globalAlpha = D; ctx.drawImage(A.nightSky, 0, 0, W, G.HZ);
   ctx.fillStyle = "#FFFFFF";
   for (i = 0; i < A.stars.length; i++) { var st = A.stars[i], tw = 0.55 + 0.45 * Math.sin(time * 1.4 + st.ph), ss = st.s * 1.3;
     ctx.globalAlpha = D * tw * 0.9; ctx.fillRect(st.x - ss / 2, st.y - ss / 2, ss, ss);
     if (st.s > 1.9) { ctx.globalAlpha = D * tw * 0.4; ctx.fillRect(st.x - ss * 1.6, st.y - 0.5, ss * 3.2, 1); ctx.fillRect(st.x - 0.5, st.y - ss * 1.6, 1, ss * 3.2); } }
   var mx = W * 0.56, my = 112;
-  var halo = ctx.createRadialGradient(mx, my, 14, mx, my, 70); halo.addColorStop(0, "rgba(255,245,210,.4)"); halo.addColorStop(1, "rgba(255,245,210,0)");
-  ctx.globalAlpha = D; ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(mx, my, 70, 0, 7); ctx.fill();
-  ctx.globalAlpha = D; ctx.fillStyle = "#FFF8DC"; ctx.beginPath(); ctx.arc(mx, my, 17, 0, 7); ctx.fill();
-  ctx.fillStyle = "rgba(230,222,190,.7)"; ctx.beginPath(); ctx.arc(mx - 5, my - 3, 3.5, 0, 7); ctx.arc(mx + 6, my + 5, 2.5, 0, 7); ctx.fill();
+  ctx.globalAlpha = D; ctx.drawImage(A.moon, mx - 72, my - 72);
   ctx.fillStyle = "#FFF3C4";
   for (i = 0; i < 16; i++) { var py = G.HZ + 6 + i * (G.shoreY - G.HZ - 16) / 16, pw = 8 + i * 3.2, jit = Math.sin(time * 2 + i * 1.9) * (4 + i);
     ctx.globalAlpha = D * (0.55 - i * 0.022); ctx.fillRect(mx - pw / 2 + jit, py, pw, 2); }
   var lh = G.lighthouse, lx = lh.x, ly = lh.y - 65, a = time * 0.7, face = Math.cos(a), len = 460 * Math.abs(Math.sin(a)) + 30, dir = Math.sin(a) > 0 ? -1 : 1;
   ctx.globalCompositeOperation = "lighter";
-  var bg = ctx.createLinearGradient(lx, 0, lx + dir * len, 0);
-  bg.addColorStop(0, "rgba(255,240,190,.55)"); bg.addColorStop(1, "rgba(255,240,190,0)");
-  ctx.globalAlpha = D * (0.35 + 0.45 * Math.max(0, face)); ctx.fillStyle = bg;
-  ctx.beginPath(); ctx.moveTo(lx, ly - 2); ctx.lineTo(lx + dir * len, ly - 16); ctx.lineTo(lx + dir * len, ly + 12); ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = D * (0.35 + 0.45 * Math.max(0, face));
+  ctx.save(); ctx.translate(lx, ly - 16); ctx.scale(dir * len / 128, 1); ctx.drawImage(A.beam, 0, 0); ctx.restore();
   ctx.globalAlpha = D * (0.7 + 0.3 * Math.max(0, face)); ctx.drawImage(A.glow, lx - 20, ly - 20, 40, 40);
-  var lamps = G.lamps.concat(G.promLamps);
+  var lamps = A.allLamps;
   for (i = 0; i < lamps.length; i++) { var l = lamps[i], r = 10 + 14 * (l.k > 0.99 ? 0.7 : l.k);
     ctx.globalAlpha = D * 0.95; ctx.drawImage(A.glow, l.x - r, l.y - r, r * 2, r * 2); }
   var pv = G.pav;
-  [-44, 44].forEach(function (o) { ctx.globalAlpha = D * 0.8; ctx.drawImage(A.glow, pv.x + o - 14, pv.y - pv.h + 10, 28, 28); });
+  ctx.globalAlpha = D * 0.8;
+  ctx.drawImage(A.glow, pv.x - 58, pv.y - pv.h + 10, 28, 28);
+  ctx.drawImage(A.glow, pv.x + 30, pv.y - pv.h + 10, 28, 28);
   ctx.globalAlpha = D * 0.6; ctx.drawImage(A.glow, pv.x - 30, pv.y - pv.h, 60, 50);
   var cl = G.chipLight; ctx.globalAlpha = D * 0.7; ctx.drawImage(A.glow, cl.x - cl.w, cl.y - cl.w, cl.w * 2, cl.w * 2);
   ctx.globalAlpha = D * 0.6; ctx.drawImage(A.glow, G.shedWin.x - 16, G.shedWin.y - 16, 32, 32);
   ctx.globalCompositeOperation = "source-over";
   ctx.globalAlpha = D * 0.85; ctx.fillStyle = "#FFE29A";
-  [-50, 38].forEach(function (o) { rr(ctx, pv.x + o, pv.y - pv.h + 16, 12, 16, 5); ctx.fill(); });
+  rr(ctx, pv.x - 50, pv.y - pv.h + 16, 12, 16, 5); ctx.fill();
+  rr(ctx, pv.x + 38, pv.y - pv.h + 16, 12, 16, 5); ctx.fill();
   ctx.fillRect(cl.x - cl.w / 2, cl.y - cl.h / 2, cl.w, cl.h);
   ctx.fillRect(G.shedWin.x - 9, G.shedWin.y - 7, 18, 14);
   ctx.globalAlpha = 1;

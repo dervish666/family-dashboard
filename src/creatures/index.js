@@ -63,13 +63,37 @@ export function creatureSprite(o, eyes, k) {
 }
 
 var EYE_STATES = ["open", "shut", "happy", "wide"];
+var ALPHA_MASK = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1 ? 0xff000000 : 0x000000ff;
 // Draw one piece on a full-size canvas, then keep only its bounds.
+// Scans via Uint32Array (one integer per pixel, skipping empty rows from top and bottom)
+// so booting a full cast on a slow tablet spends a fraction of the time in getImageData loops.
 function cropPart(full) {
-  var c = full.c, g = c.getContext("2d"), d = g.getImageData(0, 0, c.width, c.height).data;
-  var x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
-  for (var y = 0; y < c.height; y++) for (var x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 0) {
-    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  if (x1 < 0) return null;
+  var c = full.c, g = c.getContext("2d", { willReadFrequently: true }), w = c.width, h = c.height;
+  var d = g.getImageData(0, 0, w, h).data;
+  var x0 = w, y0 = h, x1 = -1, y1 = -1, x, y, row;
+  if (d.buffer && (d.byteLength & 3) === 0) {
+    var u32 = new Uint32Array(d.buffer, d.byteOffset, d.byteLength >> 2);
+    for (y = 0; y < h; y++) {
+      row = y * w;
+      for (x = 0; x < w; x++) if (u32[row + x] & ALPHA_MASK) { y0 = y; break; }
+      if (y0 < h) break;
+    }
+    if (y0 >= h) return null;
+    for (y = h - 1; y >= y0; y--) {
+      row = y * w;
+      for (x = 0; x < w; x++) if (u32[row + x] & ALPHA_MASK) { y1 = y; break; }
+      if (y1 >= 0) break;
+    }
+    for (y = y0; y <= y1; y++) {
+      row = y * w;
+      for (x = 0; x < x0; x++) if (u32[row + x] & ALPHA_MASK) { x0 = x; break; }
+      for (x = w - 1; x > x1; x--) if (u32[row + x] & ALPHA_MASK) { x1 = x; break; }
+    }
+  } else {
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 0) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return null;
+  }
   var out = canvas(x1 - x0 + 1, y1 - y0 + 1); out.getContext("2d").drawImage(c, -x0, -y0);
   return { c: out, ox: x0, oy: y0 };
 }

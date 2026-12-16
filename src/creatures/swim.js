@@ -5,10 +5,10 @@
 export function waterDip(t, dt, A) {
   t.dipCool = (t.dipCool || 0) - dt;
   if (t.dipT >= 0) {
-    t.dipT += dt; var D = t.dipD, k;
-    if (t.dipT < 0.6) { k = t.dipT / 0.6; t.dy = D * k - Math.sin(k * Math.PI) * 36; t.diving = k; }
+    t.dipT += dt; var D = t.dipD, k, e;
+    if (t.dipT < 0.6) { k = t.dipT / 0.6; e = k * k * (3 - 2 * k); t.dy = D * e - Math.sin(k * Math.PI) * 36; t.diving = e; }
     else if (t.dipT < 2.8) { t.dy = D; t.diving = 1; if (t.dipT - dt < 0.6) A.puff("drop", t.x, t.y + D, 8, "#6FB6E8"); }
-    else if (t.dipT < 3.4) { k = (t.dipT - 2.8) / 0.6; t.dy = D * (1 - k) - Math.sin(k * Math.PI) * 36; t.diving = 1 - k;
+    else if (t.dipT < 3.4) { k = (t.dipT - 2.8) / 0.6; e = k * k * (3 - 2 * k); t.dy = D * (1 - e) - Math.sin(k * Math.PI) * 36; t.diving = 1 - e;
       if (t.dipT - dt < 2.8) { A.puff("drop", t.x, t.y + D, 8, "#6FB6E8"); t.happy = 1.5; } }
     else { t.dipT = -1; t.dy = 0; t.diving = 0; t.dipCool = 20; }
     t.wait = Math.max(t.wait, 0.5); t.idle = true;
