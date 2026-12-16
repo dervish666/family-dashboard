@@ -55,14 +55,14 @@ export default {
       var P = PONDREF; if (!P) return;
       var d = S.DARK || 0;
       if (d > 0 && NIGHT) {
-        ctx.globalAlpha = Math.pow(d, 1.5); ctx.drawImage(NIGHT.c, 0, 0, S.W, S.H);
-        ctx.globalAlpha = Math.pow(d, 1.5) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * 1.7))); ctx.drawImage(NIGHT.t, 0, 0, S.W, S.H);
+        ctx.globalAlpha = Math.pow(d, 1.5); ctx.drawImage(NIGHT.c, 0, 0, S.W, NIGHT.h);
+        ctx.globalAlpha = Math.pow(d, 1.5) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * 1.7))); ctx.drawImage(NIGHT.t, 0, 0, S.W, NIGHT.h);
         ctx.globalAlpha = 1;
       }
-      if (d > 0 && d < 1) {                                            // the sunset band on the horizon
-        var a = Math.sin(d * Math.PI) * 0.32, gr = ctx.createLinearGradient(0, S.HZ - 120, 0, S.HZ + 10);
-        gr.addColorStop(0, "rgba(255,160,90,0)"); gr.addColorStop(0.7, "rgba(255,150,80," + a.toFixed(3) + ")"); gr.addColorStop(1, "rgba(255,190,120,0)");
-        ctx.fillStyle = gr; ctx.fillRect(0, S.HZ - 120, S.W, 130);
+      if (d > 0 && d < 1 && NIGHT && NIGHT.sunset) {                   // the sunset band on the horizon
+        ctx.globalAlpha = Math.sin(d * Math.PI);
+        ctx.drawImage(NIGHT.sunset, 0, S.HZ - 120, S.W, 130);
+        ctx.globalAlpha = 1;
       }
       // two ripples spreading on the pond
       ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 1.5;
@@ -185,7 +185,7 @@ function reeds(g, x, y, R) {
 // The sky after dark, baked once: a deep blue that fades to the horizon, stars, the moon.
 // The hills, bushes and village are cut out of it, so it sits behind the roofs.
 function bakeNight(S) {
-  var W = S.W, H = S.H, HZ = S.HZ, D = S.DPR || 1, c = canvas(W * D, H * D), g = c.getContext("2d"), R = prng(99 + W), i;
+  var W = S.W, H = S.H, HZ = S.HZ, D = S.DPR || 1, nh = Math.min(H, Math.max(HZ + 24, 204)), c = canvas(W * D, nh * D), g = c.getContext("2d"), R = prng(99 + W), i;
   g.scale(D, D);
   var sky = g.createLinearGradient(0, 0, 0, HZ + 10);
   sky.addColorStop(0, "rgba(8,14,52,.9)"); sky.addColorStop(0.6, "rgba(24,36,96,.7)"); sky.addColorStop(1, "rgba(60,70,130,0)");
@@ -200,17 +200,21 @@ function bakeNight(S) {
   g.fillStyle = "rgba(200,190,160,.35)"; [[-7, -5, 5], [6, 4, 4], [2, -9, 2.5], [-4, 9, 3]].forEach(function (k) { g.beginPath(); g.arc(mx + k[0], my + k[1], k[2], 0, 7); g.fill(); });
   // cut the scenery out, so the sky stays behind it
   g.globalCompositeOperation = "destination-out";
-  hills(g, W, H, HZ - 40, 20, "#000", 0.4); hills(g, W, H, HZ - 18, 22, "#000", 1.2);
+  hills(g, W, nh, HZ - 40, 20, "#000", 0.4); hills(g, W, nh, HZ - 18, 22, "#000", 1.2);
   paintProps(g, S, prng(1), true);
   g.globalCompositeOperation = "source-over";
-  // the handful that twinkle, on their own layer
-  var t = canvas(W * D, H * D), tg = t.getContext("2d"); tg.scale(D, D);
+  // the handful that twinkle, on their own layer (cropped to sky band)
+  var t = canvas(W * D, nh * D), tg = t.getContext("2d"); tg.scale(D, D);
   for (i = 0; i < 26; i++) { var tx = R() * W, ty = R() * (HZ - 70), tr = 1.4 + R() * 1.2;
     tg.fillStyle = "rgba(255,255,255,.95)"; tg.beginPath(); tg.arc(tx, ty, tr, 0, 7); tg.fill();
     tg.strokeStyle = "rgba(255,255,255,.55)"; tg.lineWidth = 1; tg.beginPath(); tg.moveTo(tx - tr * 3, ty); tg.lineTo(tx + tr * 3, ty); tg.moveTo(tx, ty - tr * 3); tg.lineTo(tx, ty + tr * 3); tg.stroke(); }
   tg.globalCompositeOperation = "destination-out";
-  hills(tg, W, H, HZ - 40, 20, "#000", 0.4); paintProps(tg, S, prng(1), true);
-  return { c: c, t: t };
+  hills(tg, W, nh, HZ - 40, 20, "#000", 0.4); paintProps(tg, S, prng(1), true);
+  // pre-baked sunset band strip (1px wide, stretched horizontally with globalAlpha)
+  var ss = canvas(1, 130), sg = ss.getContext("2d"), sgr = sg.createLinearGradient(0, 0, 0, 130);
+  sgr.addColorStop(0, "rgba(255,160,90,0)"); sgr.addColorStop(0.7, "rgba(255,150,80,.32)"); sgr.addColorStop(1, "rgba(255,190,120,0)");
+  sg.fillStyle = sgr; sg.fillRect(0, 0, 1, 130);
+  return { c: c, t: t, h: nh, sunset: ss };
 }
 
 // The village. A high street along the back with a road in front of it, the school

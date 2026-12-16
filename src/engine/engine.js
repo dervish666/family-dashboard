@@ -1,4 +1,4 @@
-import { mix, shade, rand, pick, dist, pad2, ymd, canvas, rr, esc, clamp, spike, K, INK, rimmed, prng } from "./draw.js";
+import { mix, shade, rand, pick, dist, pad2, ymd, canvas, rr, esc, clamp, smoothstep, damp, spike, K, INK, rimmed, prng } from "./draw.js";
 import { CREATURE, TIMERS as HABIT_TIMERS, creatureSprite, bakeRig } from "../creatures/index.js";
 import { classicSprite } from "../creatures/classic.js";
 import { SCENE_BY_ID, SCENE_LIST, HOTSPOT_IDS } from "../scenes/index.js";
@@ -89,7 +89,9 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   }
 
   // ── The meadow itself, baked once per size ──────────────────────────────────
-  var cv = ROOT.getElementById("world"), ctx = cv.getContext("2d");
+  var cv = ROOT.getElementById("world"), ctx = cv.getContext("2d", { alpha: false });
+  var MEASURE_CTX = null;
+  function measureCtx() { return MEASURE_CTX || (MEASURE_CTX = canvas(10, 10).getContext("2d")); }
   var W, H, DPR, HZ, TOP, BG, POND;
   var LAY = {}, ZONES = [];          // the scene's anchors, and the ellipses nothing wanders into
   // The scene: CONFIG.scene, from the registry. VIL: it has the village (walkers, school,
@@ -170,11 +172,15 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   }
   function spawn(kind, opts, x, y) {
     var p = x == null ? spot(kind === "fam") : { x: x, y: y };
-    var t = { kind: kind, x: p.x, y: p.y, tx: p.x, ty: p.y, wait: rand(0, 3), face: Math.random() < 0.5 ? -1 : 1,
+    var fc = Math.random() < 0.5 ? -1 : 1;
+    var t = { kind: kind, x: p.x, y: p.y, tx: p.x, ty: p.y, wait: rand(0, 3), face: fc, faceX: fc,
       phase: rand(0, 6), hunger: rand(0.1, 0.6), blink: rand(1, 5), blinkT: 0, happy: 0, munch: 0,
       age: 0, grow: 1, alert: rand(0.35, 1), cool: rand(10, 30), chase: null, chaseT: 0, full: 0, flee: 0, jump: 0,
-      idle: true, gait: 0, slide: 0, scared: 0, ycool: 0, yielding: false, sq: 0, sqv: 0, wasMoving: false, dipT: -1, dy: 0, diving: 0, peck: 0, shiny: null };
+      idle: true, gait: 0, slide: 0, scared: 0, ycool: 0, yielding: false, sq: 0, sqv: 0, wasMoving: false, dipT: -1, dy: 0, diving: 0, peck: 0, shiny: null,
+      sleepT: 0, danceT: 0, grazeT: 0, lean: 0, wasAir: 0, colShade: null };
     for (var k in opts) t[k] = opts[k];
+    t.faceX = t.face;
+    if (t.person && t.person.col) t.colShade = shade(t.person.col, 0.7);
     things.push(t); return t;
   }
   function setup() {
@@ -367,34 +373,44 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     return "open";
   }
   // How each piece moves this frame comes from the creature's anim(): [rotation, dx, dy]
-  // (dx, dy in body radii). M is what every piece's motion is made of.
+  // (dx, dy in body radii). M is reused to avoid per-creature object allocations every frame.
+  var RIG_M = { g: 0, ph: 0, air: 0, idle: 1, time: 0, spike: spike, wave: 0, stepL: 0, stepR: 0, stiff: 0, sleep: 0 };
   function drawRig(t, time) {
     var R = t.rig, C = CREATURE[t.person.look], D = C.rig, rk = t.r * K, eye = eyeState(t);
-    var g = t.gait, ph = t.phase, M = { g: g, ph: ph, air: Math.abs(Math.sin(ph)) * g, idle: 1 - g, time: time, spike: spike,
-      wave: t.wave > 0 ? Math.min(1, t.wave / 0.3, (1.8 - t.wave) / 0.3 + 0.2) : 0,
-      stepL: -Math.max(0, Math.sin(ph)) * 0.14 * g, stepR: -Math.max(0, -Math.sin(ph)) * 0.14 * g, stiff: t.pronk > 0 ? 1 : 0,
-      sleep: nightness > 0.6 ? 1 : 0 };                   // asleep: the same line the eyes shut on
-    for (var i = 0; i < D.order.length; i++) {
-      var p = D.order[i];
+    var g = t.gait, ph = t.phase, sinPh = Math.sin(ph), M = RIG_M;
+    M.g = g; M.ph = ph; M.air = Math.abs(sinPh) * g; M.idle = 1 - g; M.time = time;
+    M.wave = t.wave > 0 ? smoothstep((1.8 - t.wave) / 0.3) * smoothstep(t.wave / 0.3) : 0;
+    M.stepL = -Math.max(0, sinPh) * 0.14 * g; M.stepR = -Math.max(0, -sinPh) * 0.14 * g;
+    M.stiff = t.pronk > 0 ? 1 : 0;
+    M.sleep = t.sleepT;                                   // smooth 0..1 transition into and out of the sleep pose
+    var order = D.order, anim = C.anim, piv = D.piv, eyesIn = D.eyesIn, glanceEyes = eyesIn === "eyes" && t.person.look !== "shark";
+    for (var i = 0; i < order.length; i++) {
+      var p = order[i];
       if (p === "paw" && !(t.wave > 0)) continue;
       if (p === "mouth" && (t.diving > 0.4 || t.startle > 0)) p = "mouthOpen";
-      var part = p === D.eyesIn ? R.eyes[eye] : R.parts[p]; if (!part) continue;
-      var a = (C.anim && C.anim(t, p, time, M)) || STILL, pv = D.piv[p] || [0, 0], px = pv[0] * rk, py = pv[1] * rk;
+      var part = p === eyesIn ? R.eyes[eye] : R.parts[p]; if (!part) continue;
+      var a = (anim && anim(t, p, time, M)) || STILL;
       var ex = 0, ey = 0;
-      if (p === D.eyesIn && D.eyesIn === "eyes" && t.person.look !== "shark") {
+      if (p === eyesIn && glanceEyes) {
         ex = (t.glance || 0) * 0.05 * rk; ey = ((t.graze > 0 || t.munch > 0) ? 0.05 : t.jump > 0 ? -0.04 : 0) * rk; }
-      ctx.save();
-      ctx.translate(px + a[1] * rk + ex, py + a[2] * rk + ey);
-      if (a[0]) ctx.rotate(a[0]);
-      ctx.drawImage(part.c, part.ox - R.ax - px, part.oy - R.ay - py);
-      ctx.restore();
+      var rot = a[0];
+      if (rot) {
+        var pv = piv[p] || STILL, px = pv[0] * rk, py = pv[1] * rk;
+        ctx.save();
+        ctx.translate(px + a[1] * rk + ex, py + a[2] * rk + ey);
+        ctx.rotate(rot);
+        ctx.drawImage(part.c, part.ox - R.ax - px, part.oy - R.ay - py);
+        ctx.restore();
+      } else {
+        ctx.drawImage(part.c, part.ox - R.ax + a[1] * rk + ex, part.oy - R.ay + a[2] * rk + ey);
+      }
     }
   }
   var STILL = [0, 0, 0];
 
   // Habits and reactions: timers only. Nothing here moves a creature.
   function famLife(t, dt, asleep, nibs) {
-    HABIT_TIMERS.forEach(function (k2) { if (t[k2] > 0) t[k2] -= dt; });
+    for (var ti = 0; ti < HABIT_TIMERS.length; ti++) { var k2 = HABIT_TIMERS[ti]; if (t[k2] > 0) t[k2] -= dt; }
     if (asleep) { t.wave = t.pronk = t.graze = t.startle = 0; return; }
     var C = CREATURE[t.person.look], still = t.idle && t !== openThing && t.dipT < 0;
     if (C && C.life) C.life(t, dt, still, LIFE);
@@ -402,7 +418,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     var near = null, nd = 170;
     for (var j = 0; j < fam.length; j++) { var o = fam[j]; if (o === t) continue; var d = Math.abs(o.x - t.x) + Math.abs(o.y - t.y); if (d < nd) { nd = d; near = o; } }
     var want = near ? ((near.x > t.x ? 1 : -1) * t.face) : 0;
-    t.glance = (t.glance || 0) + (want - (t.glance || 0)) * Math.min(1, dt * 6);
+    t.glance = damp(t.glance || 0, want, 6, dt);
     if (near && still && near.moving && nd < 120 && !(t.gcool > 0) && !t.shiny) { t.face = near.x > t.x ? 1 : -1; t.gcool = 4; }
     // a fox running close: jump, wide eyes, "!"
     if (!(t.scool > 0)) for (j = 0; j < nibs.length; j++) { var n = nibs[j];
@@ -422,6 +438,22 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     if (C && C.habits) C.habits(t, dt, LIFE);
   }
 
+  // Reusable frame buffers & in-place insertion sort (O(n) on nearly-sorted y positions).
+  var PUFFS = [], NIBS = [], DRAW_ORDER = [], WALKER_ORDER = [], POND_RINGS = [], BEE_SLEEP = 0;
+  function sortByY(list) {
+    for (var i = 1; i < list.length; i++) {
+      var cur = list[i], cy = cur.y, j = i - 1;
+      while (j >= 0 && list[j].y > cy) { list[j + 1] = list[j]; j--; }
+      list[j + 1] = cur;
+    }
+  }
+  function sortWalkersByY(list) {
+    for (var i = 1; i < list.length; i++) {
+      var cur = list[i], cy = cur.v.y, j = i - 1;
+      while (j >= 0 && list[j].v.y > cy) { list[j + 1] = list[j]; j--; }
+      list[j + 1] = cur;
+    }
+  }
   function update(dt) {
     var i, j, t, asleep = nightness > 0.6;
     for (i = 0; i < VILLAGE.length; i++) VILLAGE[i].update(dt, asleep);
@@ -430,11 +462,17 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     updateParty(dt);
     updatePlane(dt);
     updateRobot(dt);
+    BEE_SLEEP = damp(BEE_SLEEP, asleep ? 1 : 0, 3.2, dt);
     if (GRAZE && Math.random() < dt * 1.1 && food.length < 34) addFood();
     for (i = 0; i < food.length; i++) food[i].grow = Math.min(1, food[i].grow + dt * 2.5);
 
-    var puffs = things.filter(function (o) { return o.kind === "puff"; });
-    var nibs = things.filter(function (o) { return o.kind === "nib"; });
+    PUFFS.length = 0; NIBS.length = 0;
+    for (i = 0; i < things.length; i++) {
+      var k0 = things[i].kind;
+      if (k0 === "puff") PUFFS.push(things[i]);
+      else if (k0 === "nib") NIBS.push(things[i]);
+    }
+    var puffs = PUFFS, nibs = NIBS;
     // Keep the meadow alive: a lull in grazers brings a newcomer in from the edge,
     // so two hungry foxes can never empty the screen.
     if (GRAZE && puffs.length < 6 && Math.random() < dt / 6) {
@@ -446,12 +484,27 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
       t = things[i]; t.age += dt;
       t.blink -= dt; if (t.blink < 0) { t.blinkT = 0.14; t.blink = rand(2, 6); } t.blinkT -= dt;
       t.happy -= dt; t.munch -= dt; t.jump = Math.max(0, t.jump - dt);
-      t.gait += ((t.moving ? 1 : 0) - t.gait) * Math.min(1, dt * 10);
+      t.gait = damp(t.gait, t.moving ? 1 : 0, 10, dt);
+      t.faceX = damp(t.faceX, t.face, 18, dt);
       if (t.kind === "fam") {
-        // Jelly: a damped spring on squash, kicked when they stop and when they look round.
+        t.sleepT = damp(t.sleepT, asleep ? 1 : 0, 3.5, dt);
+        t.grazeT = damp(t.grazeT, t.graze > 0 ? 1 : 0, 7, dt);
+        var wantDance = !!(DANCE && nightness < 0.6 && !t.moving && t !== openThing && Math.abs(t.x - DANCE.x) + Math.abs(t.y - DANCE.y) < DANCE.r);
+        t.danceT = damp(t.danceT, wantDance ? 1 : 0, 8, dt);
+        // Jelly: a damped spring on squash, kicked when they stop, land a hop, or look round.
+        // Sub-stepped to <= 1/60s so lag spikes never blow up the spring.
         if (t.wasMoving && !t.moving) t.sqv -= 1.5;
         t.wasMoving = t.moving;
-        t.sqv += (-180 * t.sq - 9 * t.sqv) * dt; t.sq += t.sqv * dt;
+        var curAir = t.gait > 0.2 ? Math.abs(Math.sin(t.phase)) : 0;
+        if (t.wasAir > 0.25 && curAir < 0.12 && t.person.look !== "snail" && t.person.look !== "shark") t.sqv -= 0.7;
+        t.wasAir = curAir;
+        var rem = dt;
+        while (rem > 0) {
+          var hdt = rem > 0.017 ? 0.017 : rem;
+          t.sqv += (-180 * t.sq - 10 * t.sqv) * hdt; t.sq += t.sqv * hdt;
+          rem -= hdt;
+        }
+        t.sq = clamp(t.sq, -0.25, 0.25);
         if (t.idle && !asleep && t !== openThing && t.dipT < 0 && !t.shiny && Math.random() < dt * 0.15) { t.face = -t.face; t.sqv -= 0.6; }
       }
       if (t.grow < 1) t.grow = Math.min(1, t.grow + dt / 40);
@@ -563,8 +616,14 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   var TRADE = { flour: 1, wood: 3, bread: 1 }, PUBN = 2, SHOO_COOL = 8;
 
   function blit(spr, x, y, face, sx, sy, sc, rot) {
+    var f = face || 1, xsc = (sx || 1) * (sc || 1) / spr.k, ysc = (sy || 1) * (sc || 1) / spr.k;
+    if (!rot && f > 0) {
+      var fx = f * xsc;
+      ctx.drawImage(spr.c, x - spr.ax * fx, y - spr.ay * ysc, spr.c.width * fx, spr.c.height * ysc);
+      return;
+    }
     ctx.save(); ctx.translate(x, y); if (rot) ctx.rotate(rot);
-    ctx.scale((face || 1) * (sx || 1) * (sc || 1) / spr.k, (sy || 1) * (sc || 1) / spr.k);
+    ctx.scale(f * xsc, ysc);
     ctx.drawImage(spr.c, -spr.ax, -spr.ay); ctx.restore();
   }
   function mkV(col, hat, x, y, r) {
@@ -574,7 +633,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   }
   // moving = "stepped this frame", reset here each frame; going = "on the way somewhere",
   // which persists. Call before any walkV in the same frame.
-  function tickV(v, dt) { v.gait = (v.gait || 0) + ((v.moving ? 1 : 0) - (v.gait || 0)) * Math.min(1, dt * 10); v.moving = false; v.happy -= dt; v.blink -= dt; if (v.blink < 0) { v.blinkT = 0.14; v.blink = rand(2, 6); } v.blinkT -= dt; }
+  function tickV(v, dt) { v.gait = damp(v.gait || 0, v.moving ? 1 : 0, 10, dt); v.moving = false; v.happy -= dt; v.blink -= dt; if (v.blink < 0) { v.blinkT = 0.14; v.blink = rand(2, 6); } v.blinkT -= dt; }
   function walkV(v, tx, ty, speed, dt) {
     // Stop inside 2px, but only set off again past 6px: with one threshold, a villager
     // chasing a moving ball or pinned at the yard fence flipped between walking and
@@ -782,10 +841,12 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
           w2.pause = 1.4; w2.cool = 14; w2.bub = BUBS.hi; w2.bubT = 1.5; w2.v.face = f.x > w2.v.x ? 1 : -1; w2.v.moving = false; break; } } }
   }
   function drawWalkers() {
-    var list = WALKERS.slice().sort(function (a, b) { return a.v.y - b.v.y; });
+    WALKER_ORDER.length = WALKERS.length;
+    for (var wi = 0; wi < WALKERS.length; wi++) WALKER_ORDER[wi] = WALKERS[wi];
+    sortWalkersByY(WALKER_ORDER);
     var rave = PARTY_T > 0.5 ? PARTY_T : MUSIC_T > 0.5 && nightness < 0.6 ? MUSIC_T * 0.7 : 0;   // everyone on the road bounces to the rave, or to the music
     var bw = PARTY_T > 0.5 ? RAVE_W : MUSIC_W;
-    for (var i = 0; i < list.length; i++) { var w = list[i];
+    for (var i = 0; i < WALKER_ORDER.length; i++) { var w = WALKER_ORDER[i];
       var hop = rave ? Math.max(0, Math.sin(clockT * bw + w.v._seed * 3)) * 6 * rave : 0;
       drawV(w.v, false, false, w.wobble >= 0 && w.path ? Math.sin(w.wobble * 3) * 0.22 : rave ? Math.sin(clockT * bw * 0.5 + w.v._seed) * 0.06 : 0, hop);
       if (w.carry) carry(w.carry, w.v);
@@ -1158,14 +1219,14 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
       var sw = L.swing, piv = { x: sw.x, y: sw.y - 98 }, RL = 66, th = 0, amp = 0, k = 0;
       var kids = [0, 1, 2, 3].map(function (i) { var v = mkV(VCOLS[(i * 3 + 2) % VCOLS.length], ["none", "beanie", "none", "beanie2"][i], door.x, door.y, 13);
         v.inside = true; v.delay = 0; v.pause = 0; v.tx = door.x; v.ty = door.y; return v; });
-      var st = "in", t = rand(8, 18), it = 0, bell = 0, SWINGER = 3;
+      var st = "in", t = rand(8, 18), it = 0, bell = 0, SWINGER = 3, out = [];
       function ring() { bell = 2.2; say("ding!", s.x + 22, s.y - 140); }
       function yard() { return { x: rand(X0, X1), y: rand(Y0, Y1) }; }
       S.push({ layer: "back",
         update: function (dt, asleep) {
           bell = Math.max(0, bell - dt); SCHOOL_OUT = st === "out";
           var swinger = kids[SWINGER], onSwing = st === "out" && swinger.onSwing;
-          amp += ((onSwing ? 0.7 : 0) - amp) * dt * 0.5; k += dt; th = amp * Math.sin(k * 2.2);
+          amp = damp(amp, onSwing ? 0.7 : 0, 0.5, dt); k += dt; th = amp * Math.sin(k * 2.2);
           if (asleep) { st = "in"; kids.forEach(function (v) { v.inside = true; v.onSwing = false; }); return; }
           kids.forEach(function (v) { tickV(v, dt); });
           t -= dt;
@@ -1207,8 +1268,10 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
           ctx.drawImage(SHADOW, sx - 18, sw.y - 6, 36, 10);
           ctx.strokeStyle = "#7A6A58"; ctx.lineWidth = 2;
           ctx.beginPath(); ctx.moveTo(piv.x - 12, piv.y); ctx.lineTo(sx - 12 * c, sy + 12 * sn); ctx.moveTo(piv.x + 12, piv.y); ctx.lineTo(sx + 12 * c, sy - 12 * sn); ctx.stroke();
-          var out = kids.filter(function (v) { return !v.inside && v.delay <= 0; }).sort(function (a, b) { return a.y - b.y; });
-          out.forEach(function (v) { drawV(v, asleep, v.onSwing); });
+          out.length = 0;
+          for (var ki = 0; ki < kids.length; ki++) { var kv = kids[ki]; if (!kv.inside && kv.delay <= 0) out.push(kv); }
+          sortByY(out);
+          for (ki = 0; ki < out.length; ki++) drawV(out[ki], asleep, out[ki].onSwing);
           ctx.save(); ctx.translate(sx, sy); ctx.rotate(-th); ctx.fillStyle = "#B98A5C"; ctx.fillRect(-15, -2, 30, 5); ctx.restore();
         } });
     })();
@@ -1345,7 +1408,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
       var p = L.pitch, X0 = p.x - 96, X1 = p.x + 96, Y0 = p.y - 22, Y1 = p.y + 22;
       var pl = [["#F6C28B", "beanie", -60, -10], ["#F3DE7C", "beanie", -34, 14], ["#C9DDB0", "beanie2", 38, -12], ["#E8C3A0", "beanie2", 62, 12]].map(function (a, i) {
         var v = mkV(a[0], a[1], p.x + a[2], p.y + a[3], 13); v.team = i < 2 ? 0 : 1; v.home = { x: v.x, y: v.y }; v.drift = null; return v; });
-      var ball = { x: p.x, y: p.y, fx: p.x, fy: p.y, tx: p.x, ty: p.y, k: 1, dur: 1, h: 0, to: null, goal: false }, wait = 1.5, lastKick = null;
+      var ball = { x: p.x, y: p.y, fx: p.x, fy: p.y, tx: p.x, ty: p.y, k: 1, dur: 1, h: 0, to: null, goal: false }, wait = 1.5, lastKick = null, pOrder = pl.slice();
       function nearestTo(x, y) { var best = null, bd = 1e9; pl.forEach(function (v) { var d = Math.abs(v.x - x) + Math.abs(v.y - y); if (d < bd) { bd = d; best = v; } }); return best; }
       function kick(from) {
         var goal = Math.random() < 0.22, mates = pl.filter(function (o) { return o !== from; }), to = pick(mates);
@@ -1373,7 +1436,8 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
         },
         draw: function (time, asleep) {
           if (WX.storm > 0.5) return;                      // indoors in a thunderstorm
-          pl.slice().sort(function (a, b) { return a.y - b.y; }).forEach(function (v) { drawV(v, asleep); });
+          sortByY(pOrder);
+          for (var pi = 0; pi < pOrder.length; pi++) drawV(pOrder[pi], asleep);
           var hh = Math.sin(ball.k * Math.PI) * ball.h;
           ctx.fillStyle = "rgba(30,70,40,.25)"; ctx.beginPath(); ctx.ellipse(ball.x, ball.y + 2, 5, 2, 0, 0, 7); ctx.fill();
           ctx.fillStyle = "#FFFFFF"; ctx.beginPath(); ctx.arc(ball.x, ball.y - 3 - hh, 4.5, 0, 7); ctx.fill();
@@ -1469,10 +1533,13 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   }
   // How dark it is, from sun.sun: dusk starts ten minutes before sunset and is full
   // dark 45 minutes after; dawn mirrors it. Fixed hours only if sun.sun is missing.
+  // Parsed timestamps are cached so we do not parse ISO strings every frame.
+  var SUN_CACHE = { ref: null, set: 0, rise: 0 };
   function darkness(d) {
     var s = DATA.sun, t = d.getTime();
     if (!s || !s.next_setting || !s.next_rising) return sleepCurve(d, 20.5);
-    var set = new Date(s.next_setting).getTime(), rise = new Date(s.next_rising).getTime(), DAY = 864e5, M = 60000;
+    if (SUN_CACHE.ref !== s) { SUN_CACHE.ref = s; SUN_CACHE.set = new Date(s.next_setting).getTime(); SUN_CACHE.rise = new Date(s.next_rising).getTime(); }
+    var set = SUN_CACHE.set, rise = SUN_CACHE.rise, DAY = 864e5, M = 60000;
     while (set - t > DAY * 0.8) set -= DAY; while (t - set > DAY * 0.8) set += DAY;          // today's sunset
     while (rise - t > DAY * 0.5) rise -= DAY; while (t - rise > DAY * 0.5) rise += DAY;       // nearest sunrise
     if (t >= set - 10 * M) return clamp((t - (set - 10 * M)) / (55 * M), 0, 1);
@@ -1490,7 +1557,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
       else if (WX.t < 0) { WX.st = "dry"; WX.t = rand(600, 1500); }
       T = WX.st === "rain" ? WTARGET.rain : WTARGET.partly; WX.windT = 0.1; WX.mode = WX.st === "rain" ? "rain" : "partly";
     }
-    var k = Math.min(1, dt / 5);
+    var k = 1 - Math.exp(-0.2 * dt);
     WX.cloud += (T[0] - WX.cloud) * k; WX.rain += (T[1] - WX.rain) * k; WX.storm += (T[2] - WX.storm) * k;
     WX.fog += (T[3] - WX.fog) * k; WX.snow += (T[4] - WX.snow) * k; WX.wind += (WX.windT - WX.wind) * k;
     // a rainbow when the rain stops in daylight
@@ -1501,8 +1568,16 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     if (WX.storm > 0.6) { WX.flashT = (WX.flashT || 3) - dt; if (WX.flashT < 0) { WX.flash = 1; WX.flashT = rand(5, 14); WX.bolt = bolt(); } }
     WX.flash = Math.max(0, (WX.flash || 0) - dt * 3.2);
     var i, p, slant = 80 + 280 * WX.wind;
-    if (WX.rain > 0.01) for (i = 0; i < WX.drops.length; i++) { p = WX.drops[i]; p.y += 560 * p.s * dt; p.x -= slant * dt;
-      if (p.y > H) { p.y -= H + 20; p.x = rand(0, W + 200); } if (p.x < -40) p.x += W + 80; }
+    if (WX.rain > 0.01) {
+      for (i = 0; i < WX.drops.length; i++) { p = WX.drops[i]; p.y += 560 * p.s * dt; p.x -= slant * dt;
+        if (p.y > H) { p.y -= H + 20; p.x = rand(0, W + 200); } if (p.x < -40) p.x += W + 80; }
+      if (POND) {
+        if (!POND_RINGS.length) for (i = 0; i < 8; i++) POND_RINGS.push({ x: POND.x, y: POND.y, k: i / 8, d: rand(0.45, 0.75) });
+        for (i = 0; i < POND_RINGS.length; i++) { var rg = POND_RINGS[i]; rg.k += dt / rg.d;
+          if (rg.k >= 1) { rg.k -= 1; var ra = rand(0, 6.28), rr0 = rand(0.1, 0.8);
+            rg.x = POND.x + Math.cos(ra) * POND.rx * rr0; rg.y = POND.y + Math.sin(ra) * POND.ry * rr0 * 0.6; } }
+      }
+    }
     if (WX.snow > 0.01) for (i = 0; i < WX.flakes.length; i++) { p = WX.flakes[i]; p.y += (30 + 30 * p.s) * dt; p.x += (Math.sin(clockT * 1.3 + p.ph) * 18 - 60 * WX.wind) * dt;
       if (p.y > H) { p.y = -5; p.x = rand(0, W); } if (p.x < -10) p.x = W + 10; if (p.x > W + 10) p.x = -10; }
     // wind: leaves blowing through, and now and then someone's hat
@@ -1562,14 +1637,15 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
       for (var i = 0; i < CLOUDS.length; i++) { var c = CLOUDS[i], x = (c.x + W * 0.45) % (W + 260) - 130; ctx.drawImage(c.c, x, c.y + 30 - i * 8); }
       ctx.globalAlpha = 1; }
   }
+  var FOG_LAYERS = [[-330, 12], [-230, 20], [-130, 30]];
   function drawWeatherFront(time) {
     var i;
     if (INDOOR) return;
     if (WX.cloud > 0.35) { ctx.fillStyle = "rgba(80,92,112," + (0.16 * (WX.cloud - 0.35) / 0.65).toFixed(3) + ")"; ctx.fillRect(0, 0, W, H); }
     if (WX.fog > 0.02) {                                   // low mist, three drifting layers
       ctx.globalAlpha = 0.7 * WX.fog;                     // thin enough that the family still reads through it
-      [[H - 330, 12], [H - 230, 20], [H - 130, 30]].forEach(function (l, n) { var off = (time * l[1]) % W;
-        ctx.drawImage(FOGSPR, -off, l[0], W, 200); ctx.drawImage(FOGSPR, W - off, l[0], W, 200); });
+      for (i = 0; i < FOG_LAYERS.length; i++) { var l = FOG_LAYERS[i], ly = H + l[0], off = (time * l[1]) % W;
+        ctx.drawImage(FOGSPR, -off, ly, W, 200); ctx.drawImage(FOGSPR, W - off, ly, W, 200); }
       ctx.globalAlpha = 1; ctx.fillStyle = "rgba(236,240,244," + (0.16 * WX.fog).toFixed(3) + ")"; ctx.fillRect(0, 0, W, H); }
     if (WX.rain > 0.01) {
       var heavy = WX.storm;
@@ -1578,10 +1654,12 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
       var n = Math.round(WX.drops.length * WX.rain * (0.6 + 0.4 * heavy)), dx = 4 + 14 * WX.wind;
       for (i = 0; i < n; i++) { var p = WX.drops[i]; ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + dx, p.y - 15); }
       ctx.stroke();
-      ctx.strokeStyle = "rgba(255,255,255," + (0.5 * WX.rain).toFixed(3) + ")"; ctx.beginPath();
-      if (POND) for (i = 0; i < 5; i++) { var a = rand(0, 6.28), rr_ = rand(0.1, 0.8); ctx.moveTo(POND.x + Math.cos(a) * POND.rx * rr_ + 5, POND.y + Math.sin(a) * POND.ry * rr_ * 0.6);
-        ctx.ellipse(POND.x + Math.cos(a) * POND.rx * rr_, POND.y + Math.sin(a) * POND.ry * rr_ * 0.6, 5, 1.6, 0, 0, 7); }
-      ctx.stroke();
+      if (POND && POND_RINGS.length) {
+        ctx.strokeStyle = "#FFFFFF";
+        for (i = 0; i < POND_RINGS.length; i++) { var rg = POND_RINGS[i], rx = 1.5 + rg.k * 6.5, ry = rx * 0.32;
+          ctx.globalAlpha = 0.55 * WX.rain * (1 - rg.k); ctx.beginPath(); ctx.ellipse(rg.x, rg.y, rx, ry, 0, 0, 7); ctx.stroke(); }
+        ctx.globalAlpha = 1;
+      }
     }
     if (WX.snow > 0.01) { ctx.fillStyle = "rgba(255,255,255," + (0.9 * WX.snow).toFixed(3) + ")"; ctx.beginPath();
       var nf = Math.round(WX.flakes.length * WX.snow);
@@ -1747,7 +1825,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   }
   function renderDates() {
     var key = CD.map(function (c) { return c.key + ":" + c.days; }).join("|");
-    if (key === CD_KEY) return; CD_KEY = key;
+    if (key === CD_KEY) return; CD_KEY = key; HUD_CACHE.dirty = true;
     var el = $("dates"); el.innerHTML = CD.slice(0, 5).map(chipHtml).join("");
     while (el.children.length > 1 && el.scrollWidth > el.clientWidth) el.removeChild(el.lastChild);   // as many as fit, soonest kept
   }
@@ -1793,17 +1871,33 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     for (var i = ROCKETS.length - 1; i >= 0; i--) { var r = ROCKETS[i]; r.y -= 220 * dt;
       if (r.y <= r.ty) { ROCKETS.splice(i, 1); for (var n = 0; n < 26; n++) { var a = n / 26 * 6.283, s = rand(45, 75);   // bursts stay clear of the clock and the corner
         FW.push({ x: r.x, y: r.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1.4, max: 1.4, col: r.col }); } } }
+    var drag = Math.exp(-0.3 * dt);
     for (i = FW.length - 1; i >= 0; i--) { var p = FW[i]; p.life -= dt; if (p.life <= 0) { FW.splice(i, 1); continue; }
-      p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 45 * dt; p.vx *= 0.99; }
+      p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 45 * dt; p.vx *= drag; }
   }
+  var FW_BUCKETS = {}, FW_KEYS = [];
   function drawFireworks() {
     if (!ROCKETS.length && !FW.length) return;
+    var i, j, r, p, c, arr;
     ctx.lineWidth = 2;
-    ROCKETS.forEach(function (r) { ctx.strokeStyle = "rgba(255,240,200,.8)"; ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(r.x, r.y + 14); ctx.stroke(); });
-    var byCol = {};
-    FW.forEach(function (p) { (byCol[p.col] = byCol[p.col] || []).push(p); });
-    Object.keys(byCol).forEach(function (c) { ctx.fillStyle = c; ctx.beginPath();
-      byCol[c].forEach(function (p) { ctx.globalAlpha = 1; ctx.moveTo(p.x + 2.2, p.y); ctx.arc(p.x, p.y, 2.2 * (0.5 + p.life / p.max), 0, 7); }); ctx.fill(); });
+    if (ROCKETS.length) {
+      ctx.strokeStyle = "rgba(255,240,200,.8)"; ctx.beginPath();
+      for (i = 0; i < ROCKETS.length; i++) { r = ROCKETS[i]; ctx.moveTo(r.x, r.y); ctx.lineTo(r.x, r.y + 14); }
+      ctx.stroke();
+    }
+    for (i = 0; i < FW_KEYS.length; i++) FW_BUCKETS[FW_KEYS[i]].length = 0;
+    for (i = 0; i < FW.length; i++) {
+      p = FW[i]; arr = FW_BUCKETS[p.col];
+      if (!arr) { arr = FW_BUCKETS[p.col] = []; FW_KEYS.push(p.col); }
+      arr.push(p);
+    }
+    ctx.globalAlpha = 1;
+    for (i = 0; i < FW_KEYS.length; i++) {
+      c = FW_KEYS[i]; arr = FW_BUCKETS[c]; if (!arr.length) continue;
+      ctx.fillStyle = c; ctx.beginPath();
+      for (j = 0; j < arr.length; j++) { p = arr[j]; var rad = 2.2 * (0.5 + p.life / p.max); ctx.moveTo(p.x + rad, p.y); ctx.arc(p.x, p.y, rad, 0, 7); }
+      ctx.fill();
+    }
   }
   function drawPartyBack(time) {
     if (!VIL) return;                                         // the dressing hangs on the village
@@ -1826,7 +1920,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     ctx.globalAlpha = 1;
   }
   function bakeCard(text) {
-    var f = "600 " + 17 * K + "px Fredoka", g0 = canvas(10, 10).getContext("2d"); g0.font = f;
+    var f = "600 " + 17 * K + "px Fredoka", g0 = measureCtx(); g0.font = f;
     var w = g0.measureText(text).width + 24 * K, h = 28 * K, c = canvas(w + 4 * K, h + 10 * K), g = c.getContext("2d"), x = 2 * K, y = 2 * K;
     g.fillStyle = "rgba(255,255,255,.95)"; g.strokeStyle = "#E86A5B"; g.lineWidth = 2 * K; rr(g, x, y, w, h, h / 2); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(x + w / 2 - 6 * K, y + h - 1); g.lineTo(x + w / 2, y + h + 7 * K); g.lineTo(x + w / 2 + 6 * K, y + h - 1); g.fill();
@@ -1903,7 +1997,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   }
   function bakeSign(title, artist) {
     var ft = "600 " + 18 * K + "px Fredoka", fa = "500 " + 14 * K + "px Fredoka", max = 260 * K;
-    var g0 = canvas(10, 10).getContext("2d"), t, a = null;
+    var g0 = measureCtx(), t, a = null;
     g0.font = ft; t = trunc(g0, title, max); var tw = g0.measureText(t).width;
     var aw = 0; if (artist) { g0.font = fa; a = trunc(g0, artist, max); aw = g0.measureText(a).width; }
     var pad = 14 * K, w = Math.max(tw, aw) + pad * 2 + 18 * K, h = (a ? 50 : 32) * K, c = canvas(w + 4 * K, h + 4 * K), g = c.getContext("2d"), x = 2 * K, y = 2 * K;
@@ -1968,24 +2062,26 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
       ctx.globalAlpha = MUSIC_T; ctx.fillStyle = "#8D6440"; ctx.fillRect(bx - 1.5, sy0 + SIGN.h - 4, 3, by - 134 - (sy0 + SIGN.h - 4));
       ctx.drawImage(SIGN.c, sx0, sy0, SIGN.w, SIGN.h); ctx.globalAlpha = 1; }
   }
+  var CANDLE_X = [-8, -1, 6];
   function drawPartyFront(time) {
     if (PARTY_T <= 0.01 || !VIL) return;
     ctx.globalAlpha = PARTY_T;
-    var cx = LAY.band.x + 104, cy = LAY.band.y + 6;
+    var cx = LAY.band.x + 104, cy = LAY.band.y + 6, i;
     blit(CAKE, cx, cy, 1, 1, 1, 1);
-    ctx.fillStyle = "#FFB43C"; [-8, -1, 6].forEach(function (o, i) { var f = 1 + 0.25 * Math.sin(time * 18 + i * 2);
-      ctx.beginPath(); ctx.ellipse(cx + o * 1.0 + 1, cy - 52, 2.2, 4 * f, 0, 0, 7); ctx.fill(); });
-    BALLOONS.forEach(function (b) { var bx = b.x + Math.sin(time * 1.2 + b.ph) * 4, by = b.y - b.len + Math.sin(time * 1.7 + b.ph) * 3;
+    ctx.fillStyle = "#FFB43C";
+    for (i = 0; i < 3; i++) { var f = 1 + 0.25 * Math.sin(time * 18 + i * 2);
+      ctx.beginPath(); ctx.ellipse(cx + CANDLE_X[i] + 1, cy - 52, 2.2, 4 * f, 0, 0, 7); ctx.fill(); }
+    for (i = 0; i < BALLOONS.length; i++) { var b = BALLOONS[i], bx = b.x + Math.sin(time * 1.2 + b.ph) * 4, by = b.y - b.len + Math.sin(time * 1.7 + b.ph) * 3;
       ctx.strokeStyle = "rgba(90,80,70,.7)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.quadraticCurveTo(b.x + 4, (b.y + by) / 2, bx, by + 12); ctx.stroke();
       ctx.fillStyle = b.col; ctx.beginPath(); ctx.ellipse(bx, by, 9, 12, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.beginPath(); ctx.ellipse(bx - 3, by - 4, 2.5, 3.5, 0, 0, 7); ctx.fill(); });
+      ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.beginPath(); ctx.ellipse(bx - 3, by - 4, 2.5, 3.5, 0, 0, 7); ctx.fill(); }
     ctx.globalAlpha = 1;
   }
 
   // ── Drawing ─────────────────────────────────────────────────────────────────
-  var TAGS = {};
+  var TAGS = {}, DRAW_ORDER = [];
   function bakeTag(p, count) {
-    var g0 = canvas(10, 10).getContext("2d"); g0.font = "600 " + 20 * K + "px Fredoka";
+    var g0 = measureCtx(); g0.font = "600 " + 20 * K + "px Fredoka";
     var tw = g0.measureText(p.name).width, bw = count ? 26 * K : 0, w = tw + 30 * K + bw, h = 34 * K;
     var c = canvas(w + 4 * K, h + 12 * K), g = c.getContext("2d"), x = 2 * K, y = 2 * K;
     g.fillStyle = "rgba(255,255,255,.95)"; g.strokeStyle = shade(p.col, 0.72); g.lineWidth = 2.5 * K;
@@ -2015,37 +2111,49 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     var sc = depth(t.y) * t.grow, hop = hopOf(t) * sc;
     var dance = DANCE && nightness < 0.6 && !t.moving && t !== openThing && Math.abs(t.x - DANCE.x) + Math.abs(t.y - DANCE.y) < DANCE.r;
     var spr = nightness > 0.6 ? t.spr.shut : (t.happy > 0 || t.munch > 0 || dance) ? t.spr.happy : t.blinkT > 0 ? t.spr.shut : t.spr.open;
-    var sy = 1, sx = 1;
-    if (dance) { var bt = Math.sin(DANCE.k * 7 + t.phase * 2); sy = 1 + (DANCE.sq || 0.06) * bt; sx = 1 / sy; hop += Math.max(0, bt) * (DANCE.amp || 3); }
-    else if (t.gait > 0.05 && !(t.person && t.person.look === "snail")) { var land = (1 - Math.abs(Math.sin(t.phase))) * t.gait; sy = 1 - 0.14 * land * land * land; sx = 1 + 0.1 * land * land * land; }
-    else if (t.munch > 0) { sy = 1 + 0.05 * Math.sin(time * 22); sx = 1 / sy; }
-    else { sy = 1 + 0.025 * Math.sin(time * 2.2 + t.phase); sx = 1 / sy; }
-    if (t.person && t.person.look === "snail" && t.moving) { sx = 1 + 0.04 * Math.sin(time * 4); sy = 1 / sx; }
-    var look = t.person && t.person.look, lean = 0;
+    var look = t.person && t.person.look, sy = 1, sx = 1, lean = 0;
+    var g = t.gait || 0, fx = t.faceX != null ? t.faceX : t.face;
+    var faceScale = Math.abs(fx) < 0.12 ? (fx < 0 ? -0.12 : 0.12) : fx;
+    if (look === "snail") {
+      sx = 1 + 0.04 * Math.sin(time * 4) * g + 0.025 * Math.sin(time * 2.2 + t.phase) * (1 - g);
+      sy = 1 / sx;
+    } else {
+      var land = (1 - Math.abs(Math.sin(t.phase))) * g, l3 = land * land * land;
+      var breathe = 0.025 * Math.sin(time * 2.2 + t.phase) * (1 - g);
+      var mT = t.munch > 0 ? Math.min(1, t.munch * 3) : 0;
+      var mWave = mT ? 0.05 * Math.sin(time * 22) * mT : 0;
+      sy = 1 - 0.14 * l3 + breathe + mWave;
+      sx = (1 + 0.1 * l3 - breathe) / (1 + mWave);
+    }
+    var dT = t.kind === "fam" ? (t.danceT || 0) : (dance ? 1 : 0);
+    if (DANCE && dT > 0.005) {
+      var bt = Math.sin(DANCE.k * 7 + t.phase * 2), dSy = 1 + (DANCE.sq || 0.06) * bt, dSx = 1 / dSy;
+      sy += (dSy - sy) * dT; sx += (dSx - sx) * dT; hop += Math.max(0, bt) * (DANCE.amp || 3) * dT;
+    }
     if (t.kind === "fam") {
-      var air = Math.abs(Math.sin(t.phase)) * t.gait;
+      var air = Math.abs(Math.sin(t.phase)) * g;
       if (look !== "snail" && look !== "shark") { sy *= 1 + 0.09 * air; sx /= 1 + 0.05 * air; }     // stretch at the top of a hop
       sy *= 1 + t.sq; sx *= 1 - t.sq * 0.6;                                                         // jelly settle
-      lean = t.face * 0.1 * t.gait + 0.03 * Math.sin(time * 0.9 + t.phase) * (1 - t.gait);         // lean into the walk, sway at rest
+      lean = fx * 0.1 * g + 0.03 * Math.sin(time * 0.9 + t.phase) * (1 - g);                        // lean into the walk, sway at rest
     }
     if (look === "shark") return drawShark(t, time, spr, sc, sx, sy, hop);
     if (look === "otter" && t.dipT >= 0) return drawOtterFloat(t, time, sc);
-    if (look === "deer" && t.graze > 0) {                  // head down to graze
-      var gz = Math.min(1, t.graze / 0.4, 1); lean += t.face * 0.22 * gz; sy *= 1 - 0.05 * gz; }
+    if (look === "deer" && t.grazeT > 0.005) {                  // head down to graze
+      lean += fx * 0.22 * t.grazeT; sy *= 1 - 0.05 * t.grazeT; }
     if (t.shiny) drawShiny(t.shiny.x, t.shiny.y, time);
-    if (dance && DANCE.wig) lean += DANCE.wig * Math.sin(DANCE.k * 3.5 + t.phase * 2);   // the rave's side-to-side
+    if (DANCE && DANCE.wig && dT > 0.005) lean += DANCE.wig * Math.sin(DANCE.k * 3.5 + t.phase * 2) * dT;   // the rave's side-to-side
     ctx.save(); ctx.translate(t.x, t.y - hop);
     if (lean) ctx.rotate(lean);
-    if (t.peck > 0) ctx.rotate(t.face * 0.4 * Math.sin((1 - t.peck / 0.5) * Math.PI));      // the crow stoops for it
-    if (t.rig) { ctx.scale(t.face * sx * sc / K, sy * sc / K); t.dancing = dance; drawRig(t, time); if (wearsHat(t)) drawPartyHat(t); }
-    else { ctx.scale(t.face * sx * sc / spr.k, sy * sc / spr.k); ctx.drawImage(spr.c, -spr.ax, -spr.ay); }
+    if (t.peck > 0) ctx.rotate(fx * 0.4 * Math.sin((1 - t.peck / 0.5) * Math.PI));      // the crow stoops for it
+    if (t.rig) { ctx.scale(faceScale * sx * sc / K, sy * sc / K); t.dancing = dT > 0.5; drawRig(t, time); if (wearsHat(t)) drawPartyHat(t); }
+    else { ctx.scale(faceScale * sx * sc / spr.k, sy * sc / spr.k); ctx.drawImage(spr.c, -spr.ax, -spr.ay); }
     ctx.restore();
     if (t.kind === "fam" && !INDOOR && WX.rain > 0.3 && look !== "snail") {   // umbrellas out; the snail has a roof
-      var ur = t.r * sc, uy = t.y - hop - ur * (t.person.tg - 0.35), ux = t.x + t.face * ur * 0.1;
+      var ur = t.r * sc, uy = t.y - hop - ur * (t.person.tg - 0.35), ux = t.x + fx * ur * 0.1;
       ctx.globalAlpha = clamp((WX.rain - 0.3) * 3, 0, 1);
       ctx.strokeStyle = "#5A4A3A"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ux, uy); ctx.lineTo(ux, uy + ur * 0.9); ctx.stroke();
       ctx.fillStyle = t.person.col; ctx.beginPath(); ctx.arc(ux, uy + 2, ur * 1.05, Math.PI, 0); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = shade(t.person.col, 0.7); ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = t.colShade || shade(t.person.col, 0.7); ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1;
     }
   }
   function drawShiny(x, y, time) {
@@ -2066,7 +2174,9 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
       ctx.fillStyle = "#9AA0A8"; ctx.beginPath(); ctx.ellipse(px, py, r * 0.2, r * 0.14, 0, 0, 7); ctx.fill();          // the pebble
       ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.beginPath(); ctx.arc(px - r * 0.06, py - r * 0.05, r * 0.05, 0, 7); ctx.fill();
       var pawY = base - r * 0.02 + bob - Math.max(0, 0.25 - jug) * r * 0.3;                    // paws stay low and catch
-      ctx.fillStyle = "#5A3E2C"; [-1, 1].forEach(function (s2) { ctx.beginPath(); ctx.ellipse(px + s2 * r * 0.19, pawY, r * 0.08, r * 0.1, s2 * 0.4, 0, 7); ctx.fill(); }); }
+      ctx.fillStyle = "#5A3E2C";
+      ctx.beginPath(); ctx.ellipse(px - r * 0.19, pawY, r * 0.08, r * 0.1, -0.4, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(px + r * 0.19, pawY, r * 0.08, r * 0.1, 0.4, 0, 7); ctx.fill(); }
     ctx.fillStyle = "rgba(111,187,211,.85)"; ctx.beginPath(); ctx.ellipse(t.x, base, rx, ry, 0, 0, Math.PI); ctx.fill();
     ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(t.x, base, rx * 0.95, ry * 0.75, 0, 0, 7); ctx.stroke();
   }
@@ -2111,21 +2221,27 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     drawPartyBack(time);
     drawWalkers();
     for (i = 0; i < VILLAGE.length; i++) if (VILLAGE[i].late) VILLAGE[i].draw(time, asleep);
-    var order = things.slice().sort(function (a, b) { return a.y - b.y; }), robo = !ROBOT;
-    for (i = 0; i < order.length; i++) { if (!robo && ROBOT.y < order[i].y) { drawRobot(time); robo = true; }
-      if (!offStage(order[i])) drawThing(order[i], time); }
+    DRAW_ORDER.length = things.length;
+    for (i = 0; i < things.length; i++) DRAW_ORDER[i] = things[i];
+    sortByY(DRAW_ORDER);
+    var robo = !ROBOT;
+    for (i = 0; i < DRAW_ORDER.length; i++) { if (!robo && ROBOT.y < DRAW_ORDER[i].y) { drawRobot(time); robo = true; }
+      if (!offStage(DRAW_ORDER[i])) drawThing(DRAW_ORDER[i], time); }
     if (!robo) drawRobot(time);
     if (AMB && AMB.front) AMB.front(ctx, time, SV);              // in front of the family
     for (i = 0; i < VILLAGE.length; i++) if (VILLAGE[i].layer === "front") VILLAGE[i].draw(time, asleep);
     drawPartyFront(time);
     if (CRIER) drawCrier(time);
     // The bee, in a lazy figure of eight around whoever has bee: true
-    var bh = BEE_HOST; if (bh && !offStage(bh)) { var bx = bh.x + Math.sin(time * 1.3) * 44, by = bh.y - bh.r * 1.4 - hopOf(bh) + Math.sin(time * 2.6) * 12;
-      if (nightness > 0.6) { bx = bh.x - bh.face * bh.r * 0.3; by = bh.y - bh.r * 1.28; }   // asleep on the sleeper's back
-      ctx.fillStyle = "rgba(255,255,255,.75)"; ctx.beginPath(); ctx.ellipse(bx - 2, by - 6 - (nightness > 0.6 ? 0 : Math.abs(Math.sin(time * 40)) * 3), 5, 3.5, -0.4, 0, 7); ctx.fill();
+    var bh = BEE_HOST; if (bh && !offStage(bh)) {
+      var bFx = bh.x + Math.sin(time * 1.3) * 44, bFy = bh.y - bh.r * 1.4 - hopOf(bh) + Math.sin(time * 2.6) * 12;
+      var bRx = bh.x - (bh.faceX != null ? bh.faceX : bh.face) * bh.r * 0.3, bRy = bh.y - bh.r * 1.28;
+      var bSl = smoothstep(BEE_SLEEP), bx = bFx + (bRx - bFx) * bSl, by = bFy + (bRy - bFy) * bSl;
+      ctx.fillStyle = "rgba(255,255,255,.75)"; ctx.beginPath(); ctx.ellipse(bx - 2, by - 6 - (1 - bSl) * Math.abs(Math.sin(time * 40)) * 3, 5, 3.5, -0.4, 0, 7); ctx.fill();
       ctx.fillStyle = "#FFCB3D"; ctx.beginPath(); ctx.ellipse(bx, by, 7, 5.5, 0, 0, 7); ctx.fill();
       ctx.fillStyle = INK; ctx.fillRect(bx - 2.5, by - 5, 2, 10); ctx.fillRect(bx + 1.5, by - 5, 2, 10);
       ctx.beginPath(); ctx.arc(bx + 5, by - 1, 1.2, 0, 7); ctx.fill(); }
+    var lastPartFont = "";
     for (i = 0; i < parts.length; i++) { var p = parts[i], a = Math.max(0, p.life / p.max);
       ctx.globalAlpha = a;
       if (p.kind === "heart") { ctx.fillStyle = p.col; heart(p.x, p.y, 9); }
@@ -2142,7 +2258,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
       else if (p.kind === "drop") { ctx.fillStyle = "#6FB6E8"; ctx.beginPath(); ctx.arc(p.x, p.y, 2.2, 0, 7); ctx.fill(); }
       else if (p.kind === "coin") { ctx.fillStyle = "#F4C542"; ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, 7); ctx.fill();
         ctx.fillStyle = "#FFF3B8"; ctx.beginPath(); ctx.arc(p.x - 1.3, p.y - 1.3, 1.5, 0, 7); ctx.fill(); }
-      else { ctx.font = p.kind === "z" ? "600 18px Fredoka" : "600 22px Fredoka"; ctx.textAlign = "center";
+      else { var pf = p.kind === "z" ? "600 18px Fredoka" : "600 22px Fredoka"; if (lastPartFont !== pf) { ctx.font = pf; lastPartFont = pf; } ctx.textAlign = "center";
         ctx.lineWidth = 5; ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.fillStyle = p.kind === "z" ? "#5C6FA8" : "#C4553A";
         ctx.strokeText(p.kind === "z" ? "z" : p.txt, p.x, p.y); ctx.fillText(p.kind === "z" ? "z" : p.txt, p.x, p.y); }
     }
@@ -2288,7 +2404,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     var ps = printerState(), txt = ps === "running" || ps === "pause" ? Math.round(PR.progress) + "%" : ps === "finish" ? "done" : /^(prepare|slicing|init)$/.test(ps) ? "soon" : null;
     if (!txt) return null;
     if (txt !== BOARD.key) {
-      var g0 = canvas(10, 10).getContext("2d"); g0.font = "600 " + 15 * K + "px Fredoka";
+      var g0 = measureCtx(); g0.font = "600 " + 15 * K + "px Fredoka";
       var w = g0.measureText(txt).width + 16 * K, h = 22 * K, c = canvas(w + 2 * K, h + 8 * K), g = c.getContext("2d");
       g.fillStyle = "#B08A5A"; g.fillRect(w / 2 - K, h, 2 * K, 8 * K);
       g.fillStyle = "#F2E8D8"; g.strokeStyle = "#7A5238"; g.lineWidth = 1.5 * K; rr(g, K, K, w, h - K, 3 * K); g.fill(); g.stroke();
@@ -2551,7 +2667,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   }
   function bakeRobotBubble(line, offline) {
     var fn = "600 " + 13 * K + "px Fredoka", ft = "500 " + 16 * K + "px Fredoka", max = 250 * K, pad = 12 * K;
-    var g0 = canvas(10, 10).getContext("2d"), name = offline ? null : line.name, text = offline ? "office offline" : line.text, nw = 0;
+    var g0 = measureCtx(), name = offline ? null : line.name, text = offline ? "office offline" : line.text, nw = 0;
     g0.font = ft; text = clipWords(g0, text, max); var tw = g0.measureText(text).width;
     if (name) { g0.font = fn; name = clipWords(g0, name, max); nw = g0.measureText(name).width; }
     var w = Math.max(tw, nw) + pad * 2, h = (name ? 46 : 28) * K, c = canvas(w + 4 * K, h + 4 * K), g = c.getContext("2d"), x = 2 * K, y = 2 * K;
@@ -2716,7 +2832,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     var a = parseAnnouncement(st, d, XNAMES), key = a.status === "unavailable" ? "u|" + a.reason : a.status === "show" && XS.hidden !== a.key ? (crierShowing(CRIER, a.key) ? "c|" : "s|") + a.key : "-";
     if (a.from) a.from = xPerson(a.from);
     XS.ann = a;
-    if (key === XS.annKey) return; XS.annKey = key;
+    if (key === XS.annKey) return; XS.annKey = key; HUD_CACHE.dirty = true;
     var el = $("announce"), head = (ANN_CONF.title || "") + (a.from ? (ANN_CONF.title ? ", from " : "From ") + a.from : "");
     if (a.status === "unavailable") el.innerHTML = '<div class="ann na">' + xIcon("bell") + '<div class="ax">' + esc((ANN_CONF.title || "Announcements") + " unavailable") + "</div></div>";
     else if (key !== "-" && key.charAt(0) !== "c") el.innerHTML = '<button type="button" class="ann">' + xIcon("bell") + '<span class="ab">' + (head ? '<span class="at">' + esc(head) + "</span>" : "") + '<span class="ax">' + esc(a.text) + "</span></span></button>";
@@ -2734,7 +2850,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     XS.due = due;
     var row = dueForHud(due, d, 3), house = PEOPLE[PEOPLE.length - 1].name;
     var key = due.status !== "ok" ? "u|" + due.reason : row.map(function (it) { return it.kind + "|" + it.short + "|" + it.person + "|" + it.label; }).join(";");
-    if (key === XS.dueKey) return; XS.dueKey = key;
+    if (key === XS.dueKey) return; XS.dueKey = key; HUD_CACHE.dirty = true;
     var el = $("due");
     if (due.status !== "ok") { el.innerHTML = '<span class="dchip na">' + xIcon("clock") + '<span class="dl">Due times unavailable</span></span>'; return; }
     el.innerHTML = row.map(function (it) {
@@ -2750,7 +2866,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
       if (s) key += t.entity + "=" + s.text + "|" + s.color + "|" + s.level.toFixed(2) + ";"; else key += "?;";
       return s; });
     XS.tiles = out;
-    if (key === XS.tileKey) return; XS.tileKey = key;
+    if (key === XS.tileKey) return; XS.tileKey = key; HUD_CACHE.dirty = true;
     $("tiles").innerHTML = TILE_CONF.map(function (t, i) {
       var s = out[i]; if (!s) return "";
       var st = xState(t.entity), na = s.status !== "ok", label = t.label || (st && st.attributes && st.attributes.friendly_name) || t.entity.split(".")[1].replace(/_/g, " ");
@@ -2837,7 +2953,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   }
   function updateCrier(dt) {
     var C = CRIER, v = C.v, was = C.st, rings = C.rings;
-    v.gait += ((v.moving ? 1 : 0) - v.gait) * Math.min(1, dt * 10); v.moving = false; v.happy -= dt;
+    v.gait = damp(v.gait, v.moving ? 1 : 0, 10, dt); v.moving = false; v.happy -= dt;
     v.blink -= dt; if (v.blink < 0) { v.blinkT = 0.14; v.blink = 2 + CRAND() * 4; } v.blinkT -= dt;
     C.age += dt;
     crierStep(C, dt, CWANT);
@@ -2862,7 +2978,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     return { c: c, ax: 10 * K, ay: 0, k: K };
   }
   function bakeShout(text, holo) {
-    var f = "600 " + 21 * K + "px Fredoka", g0 = canvas(10, 10).getContext("2d"); g0.font = f;
+    var f = "600 " + 21 * K + "px Fredoka", g0 = measureCtx(); g0.font = f;
     var w = g0.measureText(text).width + 26 * K, h = 36 * K, c = canvas(w + 4 * K, h + 12 * K), g = c.getContext("2d"), x = 2 * K, y = 2 * K;
     g.fillStyle = holo ? "rgba(16,30,58,.94)" : "rgba(255,255,255,.96)"; g.strokeStyle = holo ? "#6FE3F0" : "#A8431F"; g.lineWidth = 2.5 * K;
     rr(g, x, y, w, h, h / 2); g.fill(); g.stroke();
@@ -2883,7 +2999,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   // from and when, and how to take it down.
   function bakeScroll(a, G) {
     var R = scrollGeom(G), s = DPR, w = R.w, padX = 50, padY = 22, headH = 44, footH = 46, holo = G.style === "holo";
-    var g0 = canvas(10, 10).getContext("2d"), big = Math.max(48, Math.min(112, Math.round(H * 0.14)));
+    var g0 = measureCtx(), big = Math.max(48, Math.min(112, Math.round(H * 0.14)));
     var fit = fitWords(a.text, w - padX * 2, R.maxH - padY * 2 - headH - footH, big, 28, function (t, fs) { g0.font = "600 " + fs + "px Fredoka"; return g0.measureText(t).width; });
     var h = padY * 2 + headH + fit.lines.length * fit.lh + footH, c = canvas(w * s, h * s), g = c.getContext("2d");
     g.scale(s, s);
@@ -2918,7 +3034,8 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     blit(CBELL, bx, by, 1, 1, 1, sc * 1.3, k > 0 ? Math.sin(time * 18) * 0.75 * Math.min(1, k * 3) : -v.face * 0.15);
     if (k > 0 && Math.sin(time * 18) > 0.2) {
       ctx.strokeStyle = holo ? "#6FE3F0" : "#E8A93C"; ctx.lineWidth = 2.5; ctx.lineCap = "round";
-      [-1, 1].forEach(function (s2) { ctx.beginPath(); ctx.arc(bx, by + 24 * sc, 24 * sc, s2 < 0 ? Math.PI * 0.85 : -Math.PI * 0.15, s2 < 0 ? Math.PI * 1.15 : Math.PI * 0.15); ctx.stroke(); });
+      ctx.beginPath(); ctx.arc(bx, by + 24 * sc, 24 * sc, Math.PI * 0.85, Math.PI * 1.15); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx, by + 24 * sc, 24 * sc, -Math.PI * 0.15, Math.PI * 0.15); ctx.stroke();
     }
     ctx.globalAlpha = 1;
   }
@@ -2991,33 +3108,41 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   var $ = function (id) { return ROOT.getElementById(id); };
   // At local midnight the week moves on: load the new seven days, and redraw an open person's
   // card for the new today, letter and all (it is not read again, so nothing is cleared).
-  var HUD_DAY = null;
+  var HUD_DAY = null, HUD_CACHE = { clock: null, date: null, next: null, nextOp: null, status: null, night: null, darkSky: false, dirty: true };
   function hud() {
     var d = now(), off = offline();
     if (off !== CONN.off) { CONN.off = off; if (!off) { load(); loadLive(); loadMusic(); } }       // back: read it all now, not in five minutes
     if (HUD_DAY && HUD_DAY !== ymd(d)) { load(); if (openThing && openThing.person) openCard(openThing, false, true); }
     HUD_DAY = ymd(d);
     CD = countdowns(); PARTY = findParty(); HOUSE = findHouseParty(); renderDates();
-    $("clock").innerHTML = pad2(d.getHours()) + ":" + pad2(d.getMinutes()) +
+    var clk = pad2(d.getHours()) + ":" + pad2(d.getMinutes()) +
       (WX.live && WX.temp != null ? '<span class="temp">' + Math.round(WX.temp) + "\u00b0</span>" : "");
-    $("date").textContent = DAYS_LONG[d.getDay()] + " " + d.getDate() + " " + MONTHS_LONG[d.getMonth()];
+    if (clk !== HUD_CACHE.clock) { HUD_CACHE.clock = clk; $("clock").innerHTML = clk; HUD_CACHE.dirty = true; }
+    var dtStr = DAYS_LONG[d.getDay()] + " " + d.getDate() + " " + MONTHS_LONG[d.getMonth()];
+    if (dtStr !== HUD_CACHE.date) { HUD_CACHE.date = dtStr; $("date").textContent = dtStr; HUD_CACHE.dirty = true; }
     var td = ymd(d), up = DATA.events.filter(function (e) { return e.day === td && !e.all_day && new Date(e.start) > d; });
-    $("next").innerHTML = up.length ? "Next: <b>" + esc(up[0].at) + "</b> " + esc(up[0].who === HOUSEHOLD ? "" : up[0].who + ", ") + esc(up[0].what)
+    var nxt = up.length ? "Next: <b>" + esc(up[0].at) + "</b> " + esc(up[0].who === HOUSEHOLD ? "" : up[0].who + ", ") + esc(up[0].what)
       : DATA.events.length ? "Nothing else on today" : "";
+    if (nxt !== HUD_CACHE.next) { HUD_CACHE.next = nxt; $("next").innerHTML = nxt; HUD_CACHE.dirty = true; }
     // Say out loud when the picture is old (data.js statusLine).
     // Written only when the words change: it is a live region, and a reader would say it every second.
     var stl = statusLine(DATA, d, { demo: DEMO, demoInHa: DEMO && !!HA.hass(), offline: off ? { at: CONN.at } : null, letters: LETTER, weatherLive: WX.live, annErr: XS.clearErr });
+    if (stl !== HUD_CACHE.status) { HUD_CACHE.status = stl; HUD_CACHE.dirty = true; }
     if ($("status").textContent !== stl) $("status").textContent = stl;
-    $("next").style.opacity = FLIGHT ? 0 : 1;
+    var nextOp = FLIGHT ? 0 : 1;
+    if (nextOp !== HUD_CACHE.nextOp) { HUD_CACHE.nextOp = nextOp; $("next").style.opacity = nextOp; }
     extrasHud(d); postHud(d); refreshKeys(); layHud();
-    WRAP.classList.toggle("night", DARK > 0.5);
-    if (SCENE.darkSky) WRAP.classList.add("darksky");         // light HUD text over a sky that is always dark
+    var isNight = DARK > 0.5;
+    if (isNight !== HUD_CACHE.night) { HUD_CACHE.night = isNight; WRAP.classList.toggle("night", isNight); }
+    if (SCENE.darkSky && !HUD_CACHE.darkSky) { HUD_CACHE.darkSky = true; WRAP.classList.add("darksky"); }         // light HUD text over a sky that is always dark
   }
   // Under 1100 px (.compact) the countdowns, due chips and announcement are rows under the clock
   // and the tiles, each below the last one that has something in it; under 700 (.narrow) the
   // corner goes under the clock first. Measured each tick: the status line, the tiles and the
   // post hint come and go. Wide, they keep card.js's places.
   function layHud() {
+    if (!HUD_CACHE.dirty) return;
+    HUD_CACHE.dirty = false;
     var cn = $("corner"), narrow = WRAP.classList.contains("narrow"), compact = WRAP.classList.contains("compact");
     var foot = function (e) { return (e.offsetTop || 0) + (e.offsetHeight || 0); };
     cn.style.top = narrow ? foot($("hud")) + 6 + "px" : "";
@@ -3041,17 +3166,19 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     var txt = postHint(d, PARTY ? 21.5 : 20.5, LETTER.queue.length);
     if (!txt && !PH) return;
     if (!PH) { PH = document.createElement("div"); PH.id = "posthint"; PH.innerHTML = POST_MINI + "<span></span>"; }
+    var wasDisp = PH.style.display;
     PH.style.display = txt ? "" : "none";
+    if (PH.style.display !== wasDisp) HUD_CACHE.dirty = true;
     if (!txt) return;
     var pb = SCENE.postbox && SCENE.postbox(SV), key = txt + (pb ? "|" + Math.round(pb.x) + "," + Math.round(pb.y) : "|corner");
     if (key === PH_KEY && PH.parentNode) return;
-    PH_KEY = key; PH.lastChild.textContent = txt;
+    PH_KEY = key; HUD_CACHE.dirty = true; PH.lastChild.textContent = txt;
     if (pb) { PH.className = "at"; PH.style.left = pb.x + "px"; PH.style.top = pb.y + "px"; if (PH.parentNode !== WRAP) WRAP.insertBefore(PH, $("scrim")); }
     else { PH.className = "corner"; PH.style.left = PH.style.top = ""; if (PH.parentNode !== $("corner")) $("corner").insertBefore(PH, $("status").nextSibling); }
   }
 
   // ── The card ────────────────────────────────────────────────────────────────
-  var openThing = null, closeTimer = null;
+  var openThing = null, closeTimer = null, PORTRAITS = {};
   // What the cards are built from (popup.js): the snapshot, the clock and the config.
   function view(d) { return { data: DATA, now: d, config: CONFIG, src: SRC, demo: DEMO, demoInHa: DEMO && !!HA.hass() }; }
   // A letter opened on someone's card (v1.9.0). It stays theirs while the card is up, so it can
@@ -3101,8 +3228,8 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     $("who").textContent = name;
     $("face").style.background = mix(p.col, "#ffffff", 0.35);
     var pc = $("portrait"), g = pc.getContext("2d");
-    // portrait: the same creature, redrawn large rather than scaled up blurry
-    var bs = creatureSprite(Object.assign({}, p, { r: p.r * 3.2 }), "happy", 1);
+    // portrait: the same creature, redrawn large rather than scaled up blurry (cached per person)
+    var bs = PORTRAITS[name] || (PORTRAITS[name] = creatureSprite(Object.assign({}, p, { r: p.r * 3.2 }), "happy", 1));
     g.clearRect(0, 0, pc.width, pc.height);
     var fit = Math.min(pc.width / bs.c.width, pc.height / bs.c.height) * 0.98;
     g.drawImage(bs.c, (pc.width - bs.c.width * fit) / 2, pc.height - 20 - bs.ay * fit, bs.c.width * fit, bs.c.height * fit);
@@ -3202,7 +3329,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     var p = PEOPLE.filter(function (q) { return q.name === e.who; })[0];
     var when = (e.day === ymd(now()) ? "" : dayLabel(e.day, now()) + " ") + (e.all_day ? "" : e.at);
     var what = e.what.length > 38 ? e.what.slice(0, 36) + "..." : e.what;
-    var g0 = canvas(10, 10).getContext("2d"), f1 = "600 " + 19 * K + "px Fredoka", f2 = "500 " + 19 * K + "px Fredoka";
+    var g0 = measureCtx(), f1 = "600 " + 19 * K + "px Fredoka", f2 = "500 " + 19 * K + "px Fredoka";
     var parts2 = [[when, f1, INK], [e.who === HOUSEHOLD ? "" : e.who, f1, p ? shade(p.col, 0.55) : INK], [what, f2, INK]].filter(function (a) { return a[0]; });
     var gap = 10 * K, tw = 0;
     parts2.forEach(function (a) { g0.font = a[1]; a.push(g0.measureText(a[0]).width); tw += a[3] + gap; });
@@ -3412,22 +3539,27 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + "px"; cv.style.height = H + "px";
     if (W < 700) WRAP.classList.add("narrow"); else WRAP.classList.remove("narrow");   // a phone: the cards stack; up to 700 four tiles meet a long date
     WRAP.classList.toggle("compact", W < 1100);                                        // the HUD's middle row moves under the clock (layHud)
-    CD_KEY = ""; XS.dueKey = null;                                                    // and the chips are fitted again to the new width
+    CD_KEY = ""; XS.dueKey = null; HUD_CACHE.dirty = true;                            // and the chips are fitted again to the new width
     HZ = Math.round(H * 0.27); TOP = HZ + 44;
     bakeBackground();
     lastPaint = -Infinity;                                // a resize clears the canvas: paint it now
   }
   var last = 0, lastHud = 0, clock0 = performance.now(), FPSN = 0, FPSMS = 0, FPS0 = 0, FPST = "", lastPaint = -Infinity, REDUCED_PAINT = 10000;
+  var FRAME_MIN = 14, FRAME_EMA = 0;                      // 60 fps by default; steps to 30 fps if JS frame work exceeds budget
   function frame(ms) {
     requestAnimationFrame(frame);
-    if (ms - last < 31) return;                           // 30 fps is plenty for a wall, and kinder to it
-    var dt = Math.max(0, Math.min(0.1, (ms - last) / 1000)); last = ms;
+    if (last && ms - last < FRAME_MIN) return;
+    var dt = last ? Math.max(0, Math.min(0.1, (ms - last) / 1000)) : 1 / 60; last = ms;
     nightness = sleepCurve(now(), PARTY ? 21.5 : 20.5); DARK = darkness(now());
-    var t0 = FPS ? performance.now() : 0;
+    var t0 = performance.now();
     update(dt);
     if (!REDUCED || ms - lastPaint >= REDUCED_PAINT) { lastPaint = ms; draw((ms - clock0) / 1000);
       if (REDUCED) fam.forEach(function (t) { t.seen = seenAt(t); }); }        // taps aim at the picture, not the world moving under it
-    if (FPS) { FPSN++; FPSMS += performance.now() - t0; if (ms - FPS0 >= 2000) { FPST = (FPSN * 1000 / (ms - FPS0)).toFixed(1) + " fps \u00b7 " + (FPSMS / FPSN).toFixed(1) + " ms"; FPSN = 0; FPSMS = 0; FPS0 = ms; }
+    var work = performance.now() - t0;
+    FRAME_EMA = FRAME_EMA ? FRAME_EMA * 0.9 + work * 0.1 : work;
+    if (FRAME_MIN < 29 && FRAME_EMA > 12) FRAME_MIN = 29;
+    else if (FRAME_MIN > 14 && FRAME_EMA < 5.5) FRAME_MIN = 14;
+    if (FPS) { FPSN++; FPSMS += work; if (ms - FPS0 >= 2000) { FPST = (FPSN * 1000 / (ms - FPS0)).toFixed(1) + " fps \u00b7 " + (FPSMS / FPSN).toFixed(1) + " ms"; FPSN = 0; FPSMS = 0; FPS0 = ms; }
       ctx.font = "600 16px Fredoka"; ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.fillStyle = "#000"; ctx.fillRect(W - 170, H - 26, 170, 26); ctx.fillStyle = "#FFF"; ctx.fillText(FPST, W - 8, H - 4); }
     if (ms - lastHud > 1000) { lastHud = ms; hud(); }
     if (KEYON) placeKey();

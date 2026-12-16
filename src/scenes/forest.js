@@ -10,7 +10,7 @@
 //
 // No village population: school and away duties go up the trail past the fingerpost and off
 // the left edge. The swimmers dive in the pool.
-import { rand, pick, rr, rimmed, canvas, K, aoShadow } from "../engine/draw.js";
+import { rand, pick, rr, rimmed, canvas, K, aoShadow, damp } from "../engine/draw.js";
 import { around } from "../engine/route.js";
 
 var G = null;
@@ -407,6 +407,18 @@ function setup(S) {
   A.fly = canvas(32, 32); gg = A.fly.getContext("2d"); gr = gg.createRadialGradient(16, 16, 1, 16, 16, 16);
   gr.addColorStop(0, "rgba(255,250,190,1)"); gr.addColorStop(0.25, "rgba(220,255,140,.7)"); gr.addColorStop(1, "rgba(200,255,120,0)");
   gg.fillStyle = gr; gg.fillRect(0, 0, 32, 32);
+  A.sunset = canvas(1, 180); var sgg = A.sunset.getContext("2d"), sgr = sgg.createLinearGradient(0, 0, 0, 180);
+  sgr.addColorStop(0, "rgba(255,150,90,0)"); sgr.addColorStop(0.6, "rgba(255,140,80,.34)"); sgr.addColorStop(1, "rgba(255,170,120,0)");
+  sgg.fillStyle = sgr; sgg.fillRect(0, 0, 1, 180);
+  var nh = Math.max(1, Math.round(G.HZ + 20));
+  A.nightSky = canvas(1, nh); var ngg = A.nightSky.getContext("2d"), ngr = ngg.createLinearGradient(0, 0, 0, nh);
+  ngr.addColorStop(0, "rgba(6,10,42,.55)"); ngr.addColorStop(0.7, "rgba(10,16,52,.28)"); ngr.addColorStop(1, "rgba(16,24,60,0)");
+  ngg.fillStyle = ngr; ngg.fillRect(0, 0, 1, nh);
+  A.moon = canvas(144, 144); var mgg = A.moon.getContext("2d"), mhr = mgg.createRadialGradient(72, 72, 14, 72, 72, 70);
+  mhr.addColorStop(0, "rgba(255,245,210,.38)"); mhr.addColorStop(1, "rgba(255,245,210,0)");
+  mgg.fillStyle = mhr; mgg.beginPath(); mgg.arc(72, 72, 70, 0, 7); mgg.fill();
+  mgg.fillStyle = "#FFF8DC"; mgg.beginPath(); mgg.arc(72, 72, 16, 0, 7); mgg.fill();
+  mgg.fillStyle = "rgba(230,222,190,.7)"; mgg.beginPath(); mgg.arc(67, 69, 3.5, 0, 7); mgg.arc(78, 77, 2.5, 0, 7); mgg.fill();
   void S;
 }
 function nearFam(S, x, y, d) { for (var i = 0; i < S.fam.length; i++) { var t = S.fam[i]; if (Math.abs(t.x - x) + Math.abs(t.y - y) < d) return t; } return null; }
@@ -455,7 +467,7 @@ function update(dt, S) {
   // the owls: wake at dusk, turn their heads, blink, hoot now and then
   for (i = 0; i < A.owls.length; i++) { var o = A.owls[i]; o.tt -= dt; o.blink -= dt;
     if (o.tt < 0) { o.tt = rand(2, 6); o.turnTo = pick([-1, 0, 0, 1]); }
-    o.turn += ((o.turnTo || 0) - o.turn) * Math.min(1, dt * 4);
+    o.turn = damp(o.turn, o.turnTo || 0, 4, dt);
     if (o.blink < -0.15) o.blink = rand(2, 5);
     if (D > 0.5) { o.hoot -= dt; if (o.hoot < 0) { o.hoot = rand(14, 30); S.say("hoo", o.x, o.y - 26 * o.s); } } }
 }
@@ -464,10 +476,8 @@ function update(dt, S) {
 function under(ctx, time, S) {
   if (!A) return;
   var i, k, s, D0 = S.DARK || 0;
-  if (D0 > 0 && D0 < 1) {                                                                            // the sunset behind the wood
-    var sa = Math.sin(D0 * Math.PI) * 0.34, sg = ctx.createLinearGradient(0, G.HZ - 130, 0, G.HZ + 50);
-    sg.addColorStop(0, "rgba(255,150,90,0)"); sg.addColorStop(0.6, "rgba(255,140,80," + sa.toFixed(3) + ")"); sg.addColorStop(1, "rgba(255,170,120,0)");
-    ctx.fillStyle = sg; ctx.fillRect(0, G.HZ - 130, G.W, 180);
+  if (D0 > 0 && D0 < 1 && A.sunset) {                                                                // the sunset behind the wood
+    ctx.globalAlpha = Math.sin(D0 * Math.PI); ctx.drawImage(A.sunset, 0, G.HZ - 130, G.W, 180); ctx.globalAlpha = 1;
   }
   ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 1.4; ctx.lineCap = "round"; ctx.beginPath();
   for (i = 0; i < 18; i++) { k = ((i / 18) + time * 0.03) % 1; s = streamAt(k); var off = Math.sin(i * 2.7) * s.w * 0.25, l = 4 + s.w * 0.12;
@@ -484,8 +494,9 @@ function back(ctx, time, S) {
   if (!A) return;
   var i, D = S.DARK, asleep = S.nightness > 0.6, WX = S.WX || {};
   // the pennant and the tent's flag, in the wind
-  [[G.flag, "#E86A5B"], [G.pennant, "#F2C14E"]].forEach(function (f) { var w = Math.sin(time * 3 + f[0].x) * (2 + 4 * (WX.wind || 0.1));
-    ctx.fillStyle = f[1]; ctx.beginPath(); ctx.moveTo(f[0].x, f[0].y); ctx.quadraticCurveTo(f[0].x + 8, f[0].y + 2 + w * 0.5, f[0].x + 16, f[0].y + 4 + w); ctx.lineTo(f[0].x, f[0].y + 9); ctx.closePath(); ctx.fill(); });
+  var windAmp = 2 + 4 * (WX.wind || 0.1), w1 = Math.sin(time * 3 + G.flag.x) * windAmp, w2 = Math.sin(time * 3 + G.pennant.x) * windAmp;
+  ctx.fillStyle = "#E86A5B"; ctx.beginPath(); ctx.moveTo(G.flag.x, G.flag.y); ctx.quadraticCurveTo(G.flag.x + 8, G.flag.y + 2 + w1 * 0.5, G.flag.x + 16, G.flag.y + 4 + w1); ctx.lineTo(G.flag.x, G.flag.y + 9); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#F2C14E"; ctx.beginPath(); ctx.moveTo(G.pennant.x, G.pennant.y); ctx.quadraticCurveTo(G.pennant.x + 8, G.pennant.y + 2 + w2 * 0.5, G.pennant.x + 16, G.pennant.y + 4 + w2); ctx.lineTo(G.pennant.x, G.pennant.y + 9); ctx.closePath(); ctx.fill();
   ctx.fillStyle = "rgb(236,236,232)";
   for (i = 0; i < A.smoke.length; i++) { var p = A.smoke[i]; ctx.globalAlpha = Math.min(1, p.life / 0.5) * (1 - p.life / p.max) * 0.6; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); }
   ctx.fillStyle = "rgb(250,250,255)";
@@ -499,11 +510,11 @@ function back(ctx, time, S) {
   ctx.globalAlpha = 1;
   if (D < 0.5) for (i = 0; i < A.bflies.length; i++) butterfly(ctx, A.bflies[i], 1 - D * 2);
 }
+var FIRE_TONGUES = [[-9, 0.7, "#E8643A", 0], [8, 0.75, "#E8643A", 1.7], [0, 1, "#F28C38", 0.9], [-4, 0.62, "#F7C04A", 2.3], [4, 0.55, "#FFE29A", 3.1]];
 function fire(ctx, time, S) {
-  var f = G.fire, fs = fireSize(S), x = f.x, y = f.y - 5;
-  var tongues = [[-9, 0.7, "#E8643A", 0], [8, 0.75, "#E8643A", 1.7], [0, 1, "#F28C38", 0.9], [-4, 0.62, "#F7C04A", 2.3], [4, 0.55, "#FFE29A", 3.1]];
-  for (var i = 0; i < tongues.length; i++) { var T = tongues[i], h = 44 * T[1] * fs * (0.85 + 0.15 * Math.sin(time * 11 + T[3]) + 0.08 * Math.sin(time * 23 + T[3] * 2)),
-      w = 13.5 * T[1] * Math.sqrt(fs), sway = Math.sin(time * 7 + T[3]) * 3 * fs, bx = x + T[0] * 1.25 * Math.sqrt(fs);
+  var f = G.fire, fs = fireSize(S), x = f.x, y = f.y - 5, sfs = Math.sqrt(fs);
+  for (var i = 0; i < FIRE_TONGUES.length; i++) { var T = FIRE_TONGUES[i], h = 44 * T[1] * fs * (0.85 + 0.15 * Math.sin(time * 11 + T[3]) + 0.08 * Math.sin(time * 23 + T[3] * 2)),
+      w = 13.5 * T[1] * sfs, sway = Math.sin(time * 7 + T[3]) * 3 * fs, bx = x + T[0] * 1.25 * sfs;
     ctx.fillStyle = T[2]; ctx.beginPath(); ctx.moveTo(bx - w, y);
     ctx.bezierCurveTo(bx - w, y - h * 0.5, bx + sway - w * 0.3, y - h * 0.7, bx + sway, y - h);
     ctx.bezierCurveTo(bx + sway + w * 0.3, y - h * 0.7, bx + w, y - h * 0.5, bx + w, y); ctx.closePath(); ctx.fill(); }
@@ -568,17 +579,13 @@ function light(ctx, time, S) {
   if (!A) return;
   var D = S.DARK, i, W = G.W, f = G.fire, fs = fireSize(S);
   if (D <= 0.02) return;
-  var ng = ctx.createLinearGradient(0, 0, 0, G.HZ + 20); ng.addColorStop(0, "rgba(6,10,42,.55)"); ng.addColorStop(0.7, "rgba(10,16,52,.28)"); ng.addColorStop(1, "rgba(16,24,60,0)");   // a deep blue night sky
-  ctx.globalAlpha = D; ctx.fillStyle = ng; ctx.fillRect(0, 0, W, G.HZ + 20);
+  ctx.globalAlpha = D; ctx.drawImage(A.nightSky, 0, 0, W, G.HZ + 20);
   ctx.fillStyle = "rgba(20,40,110,.1)"; ctx.fillRect(0, G.HZ + 20, W, G.H - G.HZ);                      // moonlight cools the clearing, so the fire reads warm
   ctx.fillStyle = "#FFFFFF";
   for (i = 0; i < A.stars.length; i++) { var st = A.stars[i], tw = 0.55 + 0.45 * Math.sin(time * 1.4 + st.ph), ss = st.s * 1.3; ctx.globalAlpha = D * tw * 0.9; ctx.fillRect(st.x - ss / 2, st.y - ss / 2, ss, ss);
     if (st.s > 1.9) { ctx.globalAlpha = D * tw * 0.4; ctx.fillRect(st.x - ss * 1.6, st.y - 0.5, ss * 3.2, 1); ctx.fillRect(st.x - 0.5, st.y - ss * 1.6, 1, ss * 3.2); } }
   var mx = W * 0.46, my = 100;
-  var halo = ctx.createRadialGradient(mx, my, 14, mx, my, 70); halo.addColorStop(0, "rgba(255,245,210,.38)"); halo.addColorStop(1, "rgba(255,245,210,0)");
-  ctx.globalAlpha = D; ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(mx, my, 70, 0, 7); ctx.fill();
-  ctx.globalAlpha = D; ctx.fillStyle = "#FFF8DC"; ctx.beginPath(); ctx.arc(mx, my, 16, 0, 7); ctx.fill();
-  ctx.fillStyle = "rgba(230,222,190,.7)"; ctx.beginPath(); ctx.arc(mx - 5, my - 3, 3.5, 0, 7); ctx.arc(mx + 6, my + 5, 2.5, 0, 7); ctx.fill();
+  ctx.globalAlpha = D; ctx.drawImage(A.moon, mx - 72, my - 72);
   ctx.globalCompositeOperation = "lighter";
   var fl = 0.82 + 0.1 * Math.sin(time * 9) + 0.08 * Math.sin(time * 15.7);
   ctx.globalAlpha = D * 0.6 * fl * Math.min(1.2, fs); ctx.drawImage(A.glow, f.x - 210, f.y - 170, 420, 260);           // firelight on faces and the ground

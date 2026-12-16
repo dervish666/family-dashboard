@@ -3,6 +3,27 @@
 One section per release, newest first. The full notes for each are on the
 [releases page](https://github.com/dervish666/family-dashboard/releases).
 
+## 1.10.5 (2026-12-16)
+
+Animations
+- Adaptive 60 fps frame pacing (automatically steps down to 30 fps on slow wall panels) with no
+  60 Hz vsync aliasing drops and a clean first-frame step.
+- Frame-rate-independent damping and easing across gaits, glances, turnarounds, sleep curves,
+  dance and graze blends, dive/resurface arcs, bee sleep, fireworks drag, weather blending,
+  and ambient critters.
+- Sub-stepped clamped jelly springs with hop-landing squash impulse, pooled expanding rain
+  ripples on ponds and the sea, tabular clock digits, and refined card open/close transitions.
+
+Performance
+- Eliminated steady-state per-frame canvas and gradient allocations across all five scenes by
+  pre-baking sunset/night sky bands, moon halos, lighthouse beams, aurora rays, hologram beam,
+  and the closed space-station airlock door.
+- Cropped the meadow's night sky layers to the sky band (~70% less night GPU memory/overdraw)
+  and computed the seaside tide once per frame using a reused `Float32Array`.
+- Opaque canvas context (`alpha: false`), reused draw/sort/rig/particle buffers, fast-path
+  blits skipping redundant `save()`/`restore()`, cached sun timestamps and person portraits,
+  dirty-gated HUD layout to prevent per-second reflows, and 32-bit `cropPart()` scanning.
+
 ## 1.10.4 (2026-12-03)
 
 Editor

@@ -16,6 +16,9 @@ export function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcT
   g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 export function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 export function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+// Smooth Hermite interpolation on [0, 1] and frame-rate-independent exponential damping.
+export function smoothstep(t) { t = t <= 0 ? 0 : t >= 1 ? 1 : t; return t * t * (3 - 2 * t); }
+export function damp(cur, target, lambda, dt) { return cur + (target - cur) * (1 - Math.exp(-lambda * dt)); }
 // A quick spike that fades: 0 at the start, a peak early, back to 0 at the end.
 export function spike(tLeft, dur) { if (!(tLeft > 0)) return 0; var k = 1 - tLeft / dur; return Math.sin(k * Math.PI) * (1 - k * 0.5); }
 // A scene's own random numbers for decoration (stars, pebbles, grass): seeded, so the sim's
