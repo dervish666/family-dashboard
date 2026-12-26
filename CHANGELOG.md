@@ -3,6 +3,34 @@
 One section per release, newest first. The full notes for each are on the
 [releases page](https://github.com/dervish666/family-dashboard/releases).
 
+## 1.10.6 (2026-12-26)
+
+Card
+- A double tap on a creature no longer empties its letter unread. The second tap opened the card
+  again, or hit the backdrop, **Done** or **Got it** as they appeared, and each of those counts as
+  reading it. One tap opens the card, and no tap closes it for the next 0.7 seconds.
+- Holding a finger on a creature, or Enter on its button, no longer empties the letter either. A
+  double tap on **Done** no longer opens the card of whoever is standing behind the button.
+- The Next line under the date also shows what is on all day, such as bin day or PE kit. Once
+  today has no more timed events it shows tomorrow. It used to say "Nothing else on today" on a
+  day with all-day events, and never mentioned tomorrow. A long line is cut short of the corner
+  and the announcement banner, or after two rows on a card under 1100 px wide. An event on two
+  people's calendars is listed without a name, not as one person's.
+- The plane's banner is painted again at midnight. It went on saying "Tomorrow" about an event
+  that was now today.
+- A resize while the postie was out stopped the meadow's post until a reload, and lost the letter
+  he was carrying. He now starts again from the post office with it.
+
+Editor
+- On a newly added card, renaming the demo cast before picking a calendar no longer saves the
+  demo's birthdays and anniversary as your own. If you set the card up that way, check each
+  person's **Birthday** in the editor. In YAML, check `dates.birthdays` and `anniversary` for names
+  that are not in your household.
+
+Docs
+- The install steps start with a search in HACS (or Marketplace), now that the card is in the
+  default catalog.
+
 ## 1.10.5 (2026-12-16)
 
 Animations

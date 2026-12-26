@@ -37,10 +37,8 @@ You only need **Level 1** to use the dashboard. Everything else is optional and 
 
 [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=dervish666&repository=family-dashboard&category=plugin)
 
-*(From Home Assistant 2026.11, HACS moves to **Settings → Marketplace**; the button works for both.)*
-
-1. Click the **Open in HACS** button above — or open **HACS → ⋮ menu → Custom repositories**, add `https://github.com/dervish666/family-dashboard` with type **Dashboard**.
-2. Search for **Family Dashboard** in HACS and click **Download**. HACS registers `/hacsfiles/family-dashboard/family-dashboard.js` automatically.
+1. Open **HACS** (from Home Assistant 2026.11 it is **Settings → Marketplace**) and search for **Family Dashboard**. The **Open in HACS** button above goes straight to it.
+2. Click **Download**. HACS registers `/hacsfiles/family-dashboard/family-dashboard.js` automatically.
 3. Reload your browser (or restart the Home Assistant companion app).
 
 <details>

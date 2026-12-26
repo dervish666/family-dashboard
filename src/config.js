@@ -203,6 +203,13 @@ function birthdaysConf(v) {
   });
   return v;
 }
+// Whether a cast with no calendars goes by the v1.0.0 defaults (the demo cast's birthdays and
+// anniversary) as its own. The first-run demo does not: its people are about to be renamed into
+// a real household, and the editor would save Parent 1's birthday as theirs.
+export function v1Cast(c) {
+  const s = c.sensors && typeof c.sensors === "object" ? c.sensors : {};
+  return !!s.week || (c.demo !== true && s.week === undefined);
+}
 // normalize() runs on every keystroke in the editor, so each warning prints once.
 const WARNED = {};
 function warnOnce(msg) { if (WARNED[msg]) return; WARNED[msg] = 1; console.warn("family-dashboard-card: " + msg); }
@@ -248,10 +255,16 @@ export function normalize(raw) {
     s.week = null;
     out.sensors = Object.assign(s, raw.sensors || {});
     out.view = Object.assign({ home: null, music: null, printer: null, office: null }, raw.view || {});
-    if (!raw.anniversary) out.anniversary = names.slice(0, 2);
   }
-  // A cast with calendars has only the birthdays its config names, never the demo cast's.
-  out.dates = Object.assign({}, out.dates, { birthdays: birthdaysConf(calendarMode ? raw.dates && raw.dates.birthdays : out.dates.birthdays) });
+  if ((calendarMode || !v1Cast(raw)) && !raw.anniversary) out.anniversary = names.slice(0, 2);
+  // A cast with calendars has only the birthdays its config names, never the demo cast's. The
+  // demo counts down to the demo cast's, but only for those still in it.
+  let bdays = calendarMode ? raw.dates && raw.dates.birthdays : out.dates.birthdays;
+  if (bdays === DEFAULTS.dates.birthdays && !v1Cast(raw)) {
+    bdays = {};
+    names.forEach(function (n) { if (Object.prototype.hasOwnProperty.call(DEFAULTS.dates.birthdays, n)) bdays[n] = DEFAULTS.dates.birthdays[n]; });
+  }
+  out.dates = Object.assign({}, out.dates, { birthdays: birthdaysConf(bdays) });
   Object.keys(out.sensors).forEach(function (k) {
     const v = out.sensors[k];
     if (v === "" || v === undefined) out.sensors[k] = null;
@@ -301,8 +314,9 @@ export function normalize(raw) {
 // First install: the demo cast. Calendars named for the whole house (family, home, house,
 // holiday, birthday) go to the household. Nobody else gets one. The setup login can see work
 // and partners' calendars that do not belong on a shared wall, so each person's calendar is
-// picked in the editor. With none handed out, week: null makes demo off ask for a calendar
-// rather than read the v1.0.0 template sensor.
+// picked in the editor. week: null says this is no v1.0.0 setup (v1Cast), so with no calendar
+// picked, demo off asks for one rather than read the v1.0.0 template sensor, and the demo's
+// birthdays stay the demo's.
 export function stubConfig(hass) {
   const states = hass && hass.states || {};
   const ids = Object.keys(states).sort();
@@ -311,9 +325,7 @@ export function stubConfig(hass) {
   const people = clone(DEFAULTS.people);
   if (shared.length) people[people.length - 1].calendar = shared.length === 1 ? shared[0] : shared;
   const weather = states["weather.forecast_home"] ? "weather.forecast_home" : ids.filter(function (id) { return id.indexOf("weather.") === 0; })[0] || null;
-  const cfg = { demo: true, people: people };
-  if (cals.length) cfg.sensors = shared.length ? { weather: weather } : { weather: weather, week: null };
-  return cfg;
+  return { demo: true, people: people, sensors: cals.length ? { weather: weather, week: null } : { week: null } };
 }
 
 export function clone(o) { return JSON.parse(JSON.stringify(o)); }

@@ -34,7 +34,9 @@ canvas#world { display: block; position: absolute; left: 0; top: 0; touch-action
 #hud { position: absolute; left: 40px; top: 22px; pointer-events: none; color: var(--hud); contain: layout style; }
 #clock { font-size: 88px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 #date { font-size: 26px; font-weight: 500; margin-top: 4px; }
-#next { font-size: 22px; margin-top: 8px; color: var(--hud-soft); }
+#next { font-size: 22px; margin-top: 8px; color: var(--hud-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#next span + span { margin-left: 14px; }
+#clock, #date, #next { width: fit-content; }   /* each as wide as its words: a long Next line does not stretch the clock's box under the chips */
 #clock .temp { font-size: 34px; font-weight: 500; margin-left: 16px; vertical-align: 40px; color: var(--hud-soft); }
 #next b { font-weight: 600; color: var(--hud); }
 #corner { position: absolute; right: 36px; top: 30px; text-align: right; pointer-events: none;
@@ -93,8 +95,11 @@ canvas#world { display: block; position: absolute; left: 0; top: 0; touch-action
    corner is too narrow for words: the countdowns, the due chips and the announcement become
    full-width rows under both, and the engine's layHud sets each one's top. Under 700 px
    (.narrow) the corner hint goes, the clock shrinks and the status and tiles move under it. */
+/* Two rows of Next line at most: it is over the scene here, and a third covers the name tags. */
+.fd.compact #next { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .fd.compact #dates, .fd.compact #due, .fd.compact #announce { left: 40px; right: 36px; }
 .fd.narrow #hud { left: 16px; top: 14px; }
+.fd.narrow #next { margin-right: 16px; }
 .fd.narrow #clock { font-size: clamp(56px, 16vw, 88px); }
 .fd.narrow #clock .temp { font-size: .39em; margin-left: .18em; vertical-align: .45em; }
 .fd.narrow #hint { display: none; }

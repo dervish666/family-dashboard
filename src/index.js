@@ -27,7 +27,7 @@ import "./card.js";
 // For tests/check.mjs. Home Assistant loads this file as a module and ignores the exports.
 export { normalize, stubConfig, SCENES, LOOKS } from "./config.js";
 export { parseCalendarEvents, weekRange, calendarPath, calendarHealth } from "./calendar.js";
-export { readWeek, holidays, byStart, newLoader, schoolSources, schoolEntities, CAL_WAIT, statusLine, dayLabel,
+export { readWeek, holidays, byStart, newLoader, schoolSources, schoolEntities, CAL_WAIT, statusLine, nextLine, dayLabel,
   schoolParse, schoolDay } from "./data.js";
 export { personCard, schoolCard, shopCard, postCleared } from "./popup.js";
 export { parseTimetable, parseLunch, lunchChoice, lessonsEnd, lessonsOver, readExtra } from "./school.js";
