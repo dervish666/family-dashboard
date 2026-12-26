@@ -11,12 +11,13 @@
 //   schoolDay(data, src, name, d)   whether a child has school today: true, false, or null for cannot tell
 //   byStart(events)                 the week's order
 //   statusLine(data, d, o)          the HUD's status line: what is old or broken, most urgent first
+//   nextLine(events, d, household)  the line under the date: what is next, and what is on all day
 //   dayLabel(ds, t)                 "Today", "Tomorrow", "Thu 29", or "Thu 5 Nov" a week or more on
 //   stamp(at, t)                    when a read was made, for a sentence: "today 11:19"
 //   WEEK_STALE                      how old a week can be before the card says how old it is
 import { weekRange, calendarPath, parseCalendarEvents } from "./calendar.js";
 import { parseTimetable, parseLunch, lunchChoice, readExtra } from "./school.js";
-import { pad2, ymd } from "./engine/draw.js";
+import { pad2, ymd, esc } from "./engine/draw.js";
 
 export var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export var DAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -169,6 +170,38 @@ export function statusLine(data, d, o) {
   else if (L.clearErr) st = "Couldn't clear the letter in Home Assistant";
   else if (o.annErr) st = "Couldn't clear the announcement in Home Assistant";
   return st;
+}
+
+// The line under the date, as HTML: today's next timed thing, then what is on all day. Once
+// today has no more timed things, today's all-day ones and then tomorrow, so bin day and PE kit
+// are up the night before. One row, for a second one lands on the roofs, and the engine cuts it
+// at the end when it is long, so what is next comes first. events is in byStart's order. The
+// household's things carry no name, and one event on two people's calendars is listed once,
+// without one.
+export function nextLine(events, d, household) {
+  var td = ymd(d), tm = ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)), out = [];
+  function words(e) { return (e.all_day ? "" : "<b>" + esc(e.at) + "</b> ") + esc(e.who === household ? "" : e.who + ", ") + esc(e.what); }
+  function once(list) {
+    var seen = {}, rows = [];
+    list.forEach(function (e) {
+      var k = (e.all_day ? "" : e.at) + "|" + String(e.what).trim().toLowerCase(), was = seen[k];
+      if (!was) rows.push(seen[k] = { who: e.who, what: e.what, at: e.at, all_day: e.all_day });
+      else if (was.who !== e.who) was.who = household;
+    });
+    return rows;
+  }
+  function line(label, show, n) { return label + show.map(words).join(" \u00b7 ") + (n > show.length ? " \u00b7 +" + (n - show.length) + " more" : ""); }
+  var all = once(events.filter(function (e) { return e.day === td && e.all_day; }));
+  var up = once(events.filter(function (e) { return e.day === td && !e.all_day && new Date(e.start) > d; }));
+  if (up.length) out.push(line("Next: ", up.slice(0, 1), 1));
+  if (all.length) out.push(line(up.length ? "All day: " : "Today: ", all.slice(0, 2), all.length));
+  // cont: the second day of a trip is not news, as on the plane's banner
+  var tom = once(events.filter(function (e) { return e.day === tm && !e.cont; }));
+  var timed = tom.filter(function (e) { return !e.all_day; }).slice(0, 1);
+  var show = tom.filter(function (e) { return e.all_day; }).slice(0, timed.length ? 1 : 2).concat(timed);
+  if (!up.length && show.length) out.push(line("Tomorrow: ", show, tom.length));
+  if (!out.length && events.length) out.push("Nothing else on today");
+  return out.map(function (g) { return "<span>" + g + "</span>"; }).join(" ");
 }
 
 // ── School data per child ───────────────────────────────────────────────────────

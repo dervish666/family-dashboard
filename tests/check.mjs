@@ -219,6 +219,36 @@ function allDayEv(summary, day) { return { summary: summary, start: { date: day 
   eq(["2026-10-26", "2026-10-27", "2026-10-29", "2026-10-31", "2026-11-05"].map(function (ds) { return m.dayLabel(ds, at); }), ["Today", "Tomorrow", "Thu 29", "Sat 31", "Thu 5 Nov"],
     "dayLabel: today, tomorrow, the day this week, and the month once a week or more on");
 }
+// The line under the date (data.js nextLine), at 11:59 on Monday 26 October.
+{
+  const at = new Date(2026, 9, 26, 11, 59), T = "2026-10-26", W = "2026-10-27";
+  const all = function (who, what, day, o) { return Object.assign({ who: who, what: what, day: day, all_day: true, start: day, at: "" }, o); };
+  const hm = function (who, what, day, t, o) { return Object.assign({ who: who, what: what, day: day, all_day: false, start: day + "T" + t + ":00", at: t }, o); };
+  [
+    ["nothing loaded, or a free week", [], []],
+    ["the rest of the week only", [all("Ann", "Trip", "2026-10-29")], ["Nothing else on today"]],
+    ["today's timed things over", [hm("Ann", "Dentist", T, "09:00")], ["Nothing else on today"]],
+    ["a timed thing still to come", [hm("Ann", "Dentist", T, "09:00"), hm("Ann", "Choir", T, "19:00"), all("House", "Bin day", W)], ["Next: <b>19:00</b> Ann, Choir"]],
+    ["only an all-day thing", [all("House", "Bin day", T)], ["Today: Bin day"]],
+    ["four all-day things", [all("House", "Bin day", T), all("Sky", "PE kit", T), all("Ann", "Leave", T), all("Tom", "Leave late", T)], ["Today: Bin day \u00b7 Sky, PE kit \u00b7 +2 more"]],
+    ["one thing on two calendars", [all("Ann", "Christmas Day", T), all("Tom", "Christmas day ", T)], ["Today: Christmas Day"]],
+    ["one timed thing on two calendars", [hm("Ann", "Parents evening", T, "18:00"), hm("Tom", "Parents evening", T, "18:00")], ["Next: <b>18:00</b> Parents evening"]],
+    ["the same person twice", [all("Ann", "Leave", T), all("Ann", "Leave", T)], ["Today: Ann, Leave"]],
+    ["tomorrow, all day and timed", [all("House", "Bin day", W), all("Sky", "PE kit", W), hm("Ann", "Dentist", W, "09:40"), hm("Ann", "Choir", W, "19:00")], ["Tomorrow: Bin day \u00b7 <b>09:40</b> Ann, Dentist \u00b7 +2 more"]],
+    ["tomorrow, all day only", [all("House", "Bin day", W), all("Sky", "PE kit", W)], ["Tomorrow: Bin day \u00b7 Sky, PE kit"]],
+    ["a trip's second day tomorrow", [all("Ann", "Trip", T), all("Ann", "Trip", W, { cont: true })], ["Today: Ann, Trip"]],
+    ["a trip's second day today", [all("Ann", "Trip", T, { cont: true })], ["Today: Ann, Trip"]],
+    ["last night's shift", [hm("Ann", "Night shift", T, "until 06:00", { cont: true, start: "2026-10-25T22:00:00" })], ["Nothing else on today"]],
+    ["an evening with all of it", [all("House", "Bin day", T), hm("Ann", "Dentist", T, "09:00"), all("Sky", "PE kit", W)], ["Today: Bin day", "Tomorrow: Sky, PE kit"]],
+    ["markup in a title and a name", [all("<i>A</i>", "<b>x</b>", T), hm("<i>A</i>", "<b>y</b>", T, "19:00")], ["Next: <b>19:00</b> &lt;i&gt;A&lt;/i&gt;, &lt;b&gt;y&lt;/b&gt;", "All day: &lt;i&gt;A&lt;/i&gt;, &lt;b&gt;x&lt;/b&gt;"]]
+  ].forEach(function (c) { eq(m.nextLine(m.byStart(c[1]), at, "House"), c[2].map(function (g) { return "<span>" + g + "</span>"; }).join(" "), "nextLine: " + c[0]); });
+  // The UK's clocks go forward on 29 March, so this one needs the UK's zone wherever it runs.
+  const tz = process.env.TZ;
+  process.env.TZ = "Europe/London";
+  eq([new Date(2026, 2, 29, 12).getTimezoneOffset(), m.nextLine([all("Ann", "Sunday lunch", "2026-03-29")], new Date(2026, 2, 28, 23, 30), "House")], [-60, "<span>Tomorrow: Ann, Sunday lunch</span>"],
+    "nextLine: tomorrow is the next civil day on the eve of a clock change");
+  if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+}
 // Who has school (data.js schoolDay): the child's own timetable first, then the term dates.
 {
   const src = m.schoolSources([{ name: "Sky", school: true, timetable: { entity: "sensor.sky_tt", attribute: "timetable" } }, { name: "Ann", school: true }, { name: "Home" }], false);
@@ -321,12 +351,12 @@ function allDayEv(summary, day) { return { summary: summary, start: { date: day 
 
 // First install: the demo cast, picking up whatever calendars exist.
 const one = m.stubConfig({ states: { "calendar.home": {}, "weather.forecast_home": {}, "sun.sun": {} } });
-eq([one.demo, one.people.length, one.people[5].calendar, one.sensors.weather], [true, 6, "calendar.home", "weather.forecast_home"], "one calendar goes to the household");
+eq([one.demo, one.people.length, one.people[5].calendar, one.sensors], [true, 6, "calendar.home", { weather: "weather.forecast_home", week: null }], "one calendar goes to the household");
 const many = m.stubConfig({ states: { "calendar.a": {}, "calendar.b": {}, "calendar.c": {}, "calendar.d": {}, "calendar.e": {}, "calendar.family": {}, "calendar.f": {}, "calendar.g": {} } });
 eq(many.people.map(function (p) { return p.calendar || null; }), [null, null, null, null, null, "calendar.family"], "of several calendars only the shared one is handed out, to the household");
 eq(m.normalize(Object.assign({}, many, { demo: false })).calendarMode, true, "the stub with demo off reads the calendars");
 const none = m.stubConfig(null);
-eq([none.demo, none.people.length, none.sensors, none.people.some(function (p) { return p.calendar; })], [true, 6, undefined, false], "no hass still gives the demo cast");
+eq([none.demo, none.people.length, none.sensors, none.people.some(function (p) { return p.calendar; })], [true, 6, { week: null }, false], "no hass still gives the demo cast");
 
 // ── Birthdays, the first-run stub and the editor ─────────────────────────────────
 // A real cast's birthdays are its own. dates without birthdays used to merge the demo
@@ -394,6 +424,32 @@ eq([last.dates.birthdays, last.anniversary, field(ty, 0, BD).value, field(ty, 1,
 // A v1.0.0 cast with no dates goes by the demo birthdays and anniversary, so those follow a rename too.
 const v1r = type(editor({ sensors: { week: "sensor.family_week" } }), 0, "Name", "Pat"), v1b = (v1r.dates || {}).birthdays || {};
 eq([v1b.Pat, "Parent 1" in v1b, v1b["Kid 1"], v1r.anniversary], ["03-14", false, "01-22", ["Pat", "Parent 2"]], "editor: renaming a v1.0.0 default person carries the default birthday and anniversary");
+// The first-run demo's birthdays are nobody's. Renaming its cast before a calendar is picked saves
+// none of them, nor its anniversary, and the demo counts down to nobody who is not in it.
+const dr = editor(m.stubConfig({ states: { "calendar.sam_work": {}, "weather.home": {} } }));
+eq(field(dr, 0, BD).value, "", "editor: the demo cast's birthday fields are empty, not the demo's dates");
+const dr1 = type(dr, 0, "Name", "Sam");
+eq([dr1.people[0].name, dr1.dates, dr1.anniversary], ["Sam", undefined, undefined], "editor: renaming the demo cast saves none of its birthdays or its anniversary");
+eq([Object.keys(m.normalize(dr1).dates.birthdays), m.normalize(dr1).anniversary], [["Parent 2", "Kid 1", "Kid 2", "Kid 3"], ["Sam", "Parent 2"]], "the demo then counts down to the rest of its cast, and the anniversary follows the rename");
+eq(type(dr, 0, BD, "05-04").dates, { birthdays: { Sam: "05-04" } }, "editor: a birthday typed into the demo is the only one saved");
+type(dr, 0, "Calendar", "calendar.sam_work");
+dr._forms.liveBtn.on.click();
+const drLive = m.normalize(sent[sent.length - 1]);
+eq([drLive.demo, drLive.dates.birthdays, drLive.anniversary], [false, { Sam: "05-04" }, ["Sam", "Parent 2"]], "and going live keeps that one and no other");
+// The same with the Demo cast switch turned off first, whatever calendars Home Assistant had: none,
+// a personal one, or a shared one that was handed to the household and then cleared.
+[["no calendars", {}], ["a personal calendar", { "calendar.sam_work": {} }], ["a shared calendar", { "calendar.family": {} }]].forEach(function (c) {
+  const stub = m.stubConfig({ states: c[1] });
+  delete stub.demo;
+  stub.people.forEach(function (p) { delete p.calendar; });
+  const off = editor(stub);
+  eq(field(off, 0, BD).value, "", "editor: demo off before a calendar is picked, " + c[0] + ": the birthday fields are empty");
+  const cfg = type(off, 0, "Name", "Sam");
+  eq([cfg.people[0].name, cfg.dates, cfg.anniversary], ["Sam", undefined, undefined], "editor: demo off before a calendar is picked, " + c[0] + ": a rename saves no demo birthday or anniversary");
+});
+eq(m.normalize({ demo: true }).dates.birthdays, m.normalize({}).dates.birthdays, "the untouched demo still counts down to its whole cast");
+const drWeek = type(editor({ demo: true, sensors: { week: "sensor.family_week" } }), 0, "Name", "Pat");
+eq(drWeek.dates.birthdays.Pat, "03-14", "editor: a v1.0.0 cast trying the demo keeps its default birthdays on a rename");
 // The household's row asks nothing a household does not have, and an edit keeps YAML's flags.
 const rowLabels = function (e, i) { return e._forms.people[i].el.kids.map(function (r) { return r.kids[0] && r.kids[0].textContent; }); };
 eq(["Role", BD, "Accessories", "Goes to school"].map(function (l) { return [rowLabels(ed, 0).indexOf(l) >= 0, rowLabels(ed, 2).indexOf(l) >= 0]; }),

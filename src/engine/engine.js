@@ -7,7 +7,7 @@ import { parseAnnouncement, parseDue, dueForHud, tileState } from "../extras.js"
 import { annStep, newCrier, crierStep, crierShowing, fitWords } from "../crier.js";
 import { letterStep, bridgeCopy, letterShared, letterRead, nextLetter, newLetterBook } from "../letters.js";
 import { sleepCurve, postHint, postBadge, badgeSpot } from "../post.js";
-import { hassReady, getState, newLoader, byStart, schoolSources, schoolEntities, statusLine, dayLabel, DAYS_LONG, schoolDay, weekday } from "../data.js";
+import { hassReady, getState, newLoader, byStart, schoolSources, schoolEntities, statusLine, nextLine, dayLabel, DAYS_LONG, schoolDay, weekday } from "../data.js";
 import { personCard, schoolCard, shopCard, postCleared } from "../popup.js";
 
 // The whole meadow, one instance per card. ROOT is the shadow root, WRAP the .fd div,
@@ -607,7 +607,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   // other, queue at the well, the stall and the bus stop, and the pub lets them out
   // wobbly. Villagers are never tapped and never eaten. Each scene is
   // { layer: "back" | "front" | null, update(dt, asleep), draw(time, asleep), light?(a) }.
-  var VILLAGE = [], WALKERS = [], QS = {}, DOORS = {}, ICON, BUBS, MFRONT, SHOP, VSPR = {}, clockT = 0, DANCE = null, POSTIE = { busy: false };
+  var VILLAGE = [], WALKERS = [], QS = {}, DOORS = {}, ICON, BUBS, MFRONT, SHOP, VSPR = {}, clockT = 0, DANCE = null, POSTIE = { busy: false, letter: null };   // letter: the real one he is carrying, until it is handed over
   var VCOLS = ["#F6C28B", "#F3DE7C", "#BCD98A", "#EDB3A8", "#D9C6A5", "#F29E8E", "#F7CFD8", "#E4B363", "#C9DDB0", "#E8C3A0"];
   var HATS = ["none", "none", "none", "beanie", "beanie2", "straw", "cap"];
   var UMBS = ["#E86A5B", "#3B5FA8", "#F3C24B", "#4E9A5A", "#E68AB0"];
@@ -887,6 +887,10 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   function makeVillage() {
     var S = [], L = LAY, B = L.B, R = L.R;
     WALKERS = []; TRADE = { flour: 1, wood: 3, bread: 1 }; PUBN = 2;
+    // A resize rebuilds the village with the postie out: he goes with the walkers, so the round
+    // is over and a letter he was carrying is back at the post office.
+    if (POSTIE.letter && !POSTIE.letter.gone) LETTER.queue.unshift(POSTIE.letter);
+    POSTIE.busy = false; POSTIE.letter = null;
     makeDrops();
 
     // Weather, fox-shooing cooldown and the walker bookkeeping.
@@ -1021,12 +1025,12 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
             var w = run.w, t = run.t;
             if (run.st === "road") return;                                     // on a leg; its callback moves us on
             if (run.st === "walk") {
-              if (asleep || nightness > 0.6) { run.st = "back"; w.q = null; leg(w, fromHere(w, DOORS.post), function () { POSTIE.busy = false; run = null; }); if (!run.letter.gone) LETTER.queue.unshift(run.letter); return; }
+              if (asleep || nightness > 0.6) { run.st = "back"; w.q = null; leg(w, fromHere(w, DOORS.post), function () { POSTIE.busy = false; run = null; }); if (!run.letter.gone) LETTER.queue.unshift(run.letter); POSTIE.letter = null; return; }
               var gx = t.x - t.face * t.r * 1.2, gy = t.y + 4;
               if (walkV(w.v, gx, gy, 36, dt) || Math.abs(w.v.x - t.x) + Math.abs(w.v.y - t.y) < t.r * 1.6) {
                 if (!run.letter.gone) { t.letter = run.letter; t.happy = 2.2; t.jump = 0.6; say("!", t.x, t.y - t.r * 2.6);   // gone: read on a panel while on the road
                 parts.push({ kind: "icon", icon: ICON.letter, x: w.v.x, y: w.v.y - 40, vx: (t.x - w.v.x) * 1.5, vy: -50, life: 0.7, max: 0.7 }); }
-                w.v.happy = 1.5; w.v.face = t.x > w.v.x ? 1 : -1; w.carry = null; w.q = null; run.st = "back";
+                w.v.happy = 1.5; w.v.face = t.x > w.v.x ? 1 : -1; w.carry = null; w.q = null; run.st = "back"; POSTIE.letter = null;
                 leg(w, fromHere(w, DOORS.post), function () { POSTIE.busy = false; run = null; });
               }
             }
@@ -1035,7 +1039,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
           if (!LETTER.queue.length || asleep || nightness > 0.35 || POSTIE.busy) return;
           var L1 = nextLetter(LETTER.queue, wornBy), to = L1 && fam.filter(function (f) { return f.person.name === L1.to; })[0];
           if (!to || offStage(to)) return;                                     // out: it waits
-          LETTER.queue.splice(LETTER.queue.indexOf(L1), 1); POSTIE.busy = true;
+          LETTER.queue.splice(LETTER.queue.indexOf(L1), 1); POSTIE.busy = true; POSTIE.letter = L1;
           var w2 = walker(DOORS.post, { col: "#F6C28B", hat: "postcap", speed: 34 });
           run = { w: w2, t: to, letter: L1, st: "road" };
           leg(w2, route(DOORS.post, { x: to.x, y: R, lane: [] }), function () { run.st = "walk"; w2.q = run; w2.carry = ICON.letter; }, ICON.letter);
@@ -3120,9 +3124,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     if (clk !== HUD_CACHE.clock) { HUD_CACHE.clock = clk; $("clock").innerHTML = clk; HUD_CACHE.dirty = true; }
     var dtStr = DAYS_LONG[d.getDay()] + " " + d.getDate() + " " + MONTHS_LONG[d.getMonth()];
     if (dtStr !== HUD_CACHE.date) { HUD_CACHE.date = dtStr; $("date").textContent = dtStr; HUD_CACHE.dirty = true; }
-    var td = ymd(d), up = DATA.events.filter(function (e) { return e.day === td && !e.all_day && new Date(e.start) > d; });
-    var nxt = up.length ? "Next: <b>" + esc(up[0].at) + "</b> " + esc(up[0].who === HOUSEHOLD ? "" : up[0].who + ", ") + esc(up[0].what)
-      : DATA.events.length ? "Nothing else on today" : "";
+    var nxt = nextLine(DATA.events, d, HOUSEHOLD);
     if (nxt !== HUD_CACHE.next) { HUD_CACHE.next = nxt; $("next").innerHTML = nxt; HUD_CACHE.dirty = true; }
     // Say out loud when the picture is old (data.js statusLine).
     // Written only when the words change: it is a live region, and a reader would say it every second.
@@ -3145,6 +3147,9 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     HUD_CACHE.dirty = false;
     var cn = $("corner"), narrow = WRAP.classList.contains("narrow"), compact = WRAP.classList.contains("compact");
     var foot = function (e) { return (e.offsetTop || 0) + (e.offsetHeight || 0); };
+    // The Next line stops short of the corner, or wide with the announcement up, of the banner,
+    // which starts at 390 px on the same row.
+    $("next").style.maxWidth = narrow ? "" : !compact && $("announce") && $("announce").children.length ? "338px" : W - 380 + "px";
     cn.style.top = narrow ? foot($("hud")) + 6 + "px" : "";
     var top = Math.max(foot($("hud")), foot(cn)) + 12;
     [$("dates"), $("due"), $("announce")].forEach(function (e) {
@@ -3276,6 +3281,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     $("scrim").classList.remove("open");
     if (openThing) { openThing.happy = 0; openThing.wait = 1; }
     openThing = null; clearTimeout(closeTimer);
+    clearTimeout(SHUT); SHUT = setTimeout(function () { SHUT = 0; }, 400);
     giveFocusBack();
   }
   // ── The school card ─────────────────────────────────────────────────────────
@@ -3352,7 +3358,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   }
   function updatePlane(dt) {
     var party = PARTY_T > 0.5 && PARTY, e = party ? PARTY.label : nextEvent();
-    var key = party ? "party|" + PARTY.label : e ? e.who + "|" + e.start + "|" + e.what : "";
+    var key = party ? "party|" + PARTY.label : e ? e.who + "|" + e.start + "|" + e.what + "|" + ymd(now()) : "";   // the day too: the banner says "Tomorrow"
     if (key !== BANNER.key) { BANNER.key = key; if (e) { bakeBanner(e); if (!FLIGHT) flightT = Math.min(flightT, 2); } }
     if (FLIGHT) {
       FLIGHT.x += FLIGHT.dir * 72 * dt;
@@ -3391,15 +3397,17 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     ctx.globalAlpha = 1;
   }
 
-  $("done").addEventListener("click", closeCard);
-  $("lists").addEventListener("click", function (e) { if (e.target && e.target.className === "pgot") gotIt(); });
-  $("scrim").addEventListener("pointerdown", function (e) { if (e.target === $("scrim")) closeCard(); });
+  // detail 0: a click from the keyboard, which had to Tab to Got it from Done
+  $("done").addEventListener("click", function (e) { if (!SETTLING && !(HELD && e.detail)) closeCard(); });
+  $("lists").addEventListener("click", function (e) { if (!((SETTLING || HELD) && e.detail) && e.target && e.target.className === "pgot") gotIt(); });
+  $("scrim").addEventListener("pointerdown", function (e) { HELD = false; if (!SETTLING && e.target === $("scrim")) closeCard(); });
   $("lists").addEventListener("scroll", function () { if (openThing) armClose(); });
   $("card").addEventListener("pointerdown", function () { if (openThing) armClose(); });       // reading the School grid is not walking away
   $("card").addEventListener("keydown", function () { if (openThing) armClose(); });           // nor is scrolling it from the keyboard
   // Escape is Done. Tab goes round the card's own buttons and its scrolling #lists while it is up
   // (aria-modal says the rest is out of reach, and Chrome 87 has no inert to make it so).
   WRAP.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && e.repeat) { e.preventDefault(); return; }       // held down, it would press Done as soon as Done may be pressed
     if (!openThing) return;
     if (e.key === "Escape" || e.key === "Esc") { e.preventDefault(); e.stopPropagation(); closeCard(); return; }
     if (e.key !== "Tab" || !$("card").querySelectorAll) return;
@@ -3409,7 +3417,8 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   });
 
   cv.addEventListener("pointerdown", function (e) {
-    if (openThing) return;
+    HELD = true;
+    if (openThing || SHUT) return;
     var bx0 = cv.getBoundingClientRect(), x = e.clientX - bx0.left, y = e.clientY - bx0.top, best = null, bd = 1e9, i, t;
     // The crier's scroll covers the scene while it is up: a tap on it takes it down
     if (CRIER && crierHit(x, y)) { annTap(CRIER.ann.key); return; }
@@ -3439,10 +3448,26 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
     openSpot(id);
     return true;
   }
+  // A tapped card opens 320 ms later, once. A child taps twice: the second tap used to open the
+  // card again, or land on the scrim, Done or Got it just as they appeared, and each of those
+  // empties a letter nobody has read. So one open at a time, and for SETTLE ms after it no tap
+  // closes the card. Escape still does. The same child taps Done twice: for 400 ms after a card
+  // shuts, a tap does nothing to whoever stood behind it (SHUT).
+  var OPENING = false, SETTLING = 0, SETTLE = 700;   // SETTLING: the timeout that lets taps close it again
+  var SHUT = 0, HELD = false;                        // HELD: the last press began on the scene, so lifting that finger over Done is no tap on Done
+  function openSoon(open) {
+    if (openThing || OPENING || SHUT) return;
+    OPENING = true;
+    setTimeout(function () {
+      OPENING = false; clearTimeout(SETTLING);
+      SETTLING = setTimeout(function () { SETTLING = 0; }, SETTLE);
+      open();
+    }, 320);
+  }
   // What a tap on each does, for the canvas and the key buttons alike.
   function tapPerson(t) {
     t.jump = 0.6; t.happy = 1; puff("heart", t.x, t.y - t.r * 2.2, 3, t.person.col);
-    setTimeout(function () { openCard(t, true); }, 320);
+    openSoon(function () { openCard(t, true); });
   }
   function tapRobot() {
     ROBOT.hop = 0.5; ROBOT.flash = 1; say("beep!", ROBOT.x, ROBOT.y - 90);
@@ -3450,7 +3475,7 @@ export function engine(ROOT, WRAP, CONFIG, HOOKS, HA) {
   }
   function openSpot(id) {
     SCENE.hotspots[id].tap(SV);
-    if (id === "school") setTimeout(openSchool, 320);
+    if (id === "school") openSoon(openSchool);
     else setTimeout(function () { goView(VIEW[id]); }, 380);
   }
 

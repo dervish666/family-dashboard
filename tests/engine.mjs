@@ -64,7 +64,8 @@ function el(tag, id) {
       return { set outerHTML(v) { host.swapped = v; } };
     }
   };
-  Object.defineProperty(e, "innerHTML", { get: function () { return this._html; }, set: function (v) { this._html = String(v); this.children = []; this.writes = (this.writes || 0) + 1; } });
+  Object.defineProperty(e, "innerHTML", { get: function () { return this._html; }, set: function (v) { this._html = String(v); this.children = []; this.writes = (this.writes || 0) + 1;
+    if (/<span><\/span>$/.test(this._html)) this.appendChild(el("span")); } });      // the post hint writes its words into this one
   return e;
 }
 function find(e, id) {
@@ -260,6 +261,7 @@ export async function engineChecks(src, T) {
     ok(/Demo data\. Turn off Demo cast in the card editor to see your calendars\./.test(text(card, "lists")), "and on a person's card");
     ok(!/checked/.test(text(card, "lists")), "and that card claims no check of calendars or school info");
     card.$("done").fire("click");
+    await advance(500);
     card.$("keys").children.filter(function (b) { return b.getAttribute("data-k") === "school"; })[0].fire("click");
     await advance(400);
     ok(card.$("who").textContent === "School" && /Demo data\./.test(text(card, "lists")) && !/checked/.test(text(card, "lists")), "the School card says so too, with no check claimed");
@@ -470,7 +472,7 @@ export async function engineChecks(src, T) {
     hass.answer = route({ "calendar.family": [timed("Bin day", DAY, "15:00")] });
     const card = await boot({ people: [{ name: "Sam", calendar: "calendar.sam" }, { name: "Home", calendar: "calendar.family" }], sensors: { weather: "weather.home" } }, hass);
     frame();
-    eq(text(card, "next"), "Next: <b>15:00</b> Bin day", "a household called Home: its event is on the Next line without its name");
+    eq(text(card, "next"), "<span>Next: <b>15:00</b> Bin day</span>", "a household called Home: its event is on the Next line without its name");
     done(card);
   }
   // A week older than the stale limit (40 minutes) says how old it is; a fresher one does not.
@@ -639,7 +641,7 @@ export async function engineChecks(src, T) {
     await flush(); frame();
     ok(card.$("sum").textContent === "1 thing today" && /Fresh window/.test(text(card, "lists")) && !/Old window/.test(text(card, "lists")),
       order + ": the open card shows the new week, in place");
-    ok(/^Next: <b>15:00<\/b> Alex, Fresh window/.test(text(card, "next")), order + ": and so does the Next line");
+    ok(/^<span>Next: <b>15:00<\/b> Alex, Fresh window/.test(text(card, "next")), order + ": and so does the Next line");
     done(card);
   }
   // "Tomorrow" is the next civil day, on the eve of a clock change too (a 23 or a 25 hour day).
@@ -672,7 +674,7 @@ export async function engineChecks(src, T) {
     eq(rows(card), ["# Today", "All day Trip", "until 01:00 Alex's birthday party", "until 06:00 Night shift", "22:00 Late shift",
       "# This week", "Tomorrow Trip", "Tomorrow until 06:00 Late shift", "Thu 29 Trip", "Thu 29 10:00 Dentist"], "a trip is on each of its days, and last night's shift reads until 06:00");
     eq(card.$("sum").textContent, "4 things today", "what carries on into today counts on the card");
-    ok(/^Next: <b>22:00<\/b> Alex, Late shift/.test(text(card, "next")), "the Next line is tonight's shift, not last night's");
+    eq(text(card, "next"), "<span>Next: <b>22:00</b> Alex, Late shift</span> <span>All day: Alex, Trip</span>", "the Next line is tonight's shift, not last night's, then the trip");
     eq(card.dbg.parties().map(function (p) { return p && p.label; }), [null, null], "a party that ran past midnight is not on again the next day");
     card.$("done").fire("click");
     card.dbg.open(person(card, "House"), true);
@@ -906,11 +908,12 @@ export async function engineChecks(src, T) {
     const sky = key(card, "p:Sky");
     sky.focus();
     sky.fire("click");
-    await advance(400);
+    await advance(1100);                              // open, and past the second tap of a double tap
     eq(card.$("scrim").classList.contains("open") && card.$("who").textContent, "Sky", "a person's button opens their card");
     ok(card.sr.activeElement === card.$("done"), "opening a card puts focus on Done");
     card.$("done").fire("click");
     ok(card.sr.activeElement === sky, "closing it hands focus back to the button that opened it");
+    await advance(500);
     key(card, "school").fire("click");
     await advance(400);
     eq(card.$("scrim").classList.contains("open") && card.$("who").textContent, "School", "the School's button opens the School card");
@@ -921,7 +924,7 @@ export async function engineChecks(src, T) {
     const tap = function (name) { const b = person(card, name).tagBox; card.$("world").fire("pointerdown", { clientX: b[0] + b[2] / 2, clientY: b[1] + b[3] / 2 }); };
     card.sr.activeElement.blur();                     // a tap on the canvas takes focus off the button, as a browser does
     frame(); tap("House");
-    await advance(400);
+    await advance(1100);                              // open, and past the second tap of a double tap
     ok(card.$("scrim").classList.contains("open") && card.sr.activeElement === card.$("done"), "a tap on the canvas opens with focus on Done too");
     card.$("done").fire("click");
     ok(card.sr.activeElement === null, "and closing lets go of focus, so it is not left on a hidden Done");
@@ -1107,9 +1110,10 @@ export async function engineChecks(src, T) {
     frame();
     const tap = function () { const b = person(card, "Alex").tagBox; card.$("world").fire("pointerdown", { clientX: b[0] + b[2] / 2, clientY: b[1] + b[3] / 2 }); };
     tap();
-    await advance(400);
+    await advance(1100);                              // open, and past the second tap of a double tap
     eq(card.$("who").textContent + " " + card.$("scrim").classList.contains("open"), "Alex true", "a tap on a name tag opens that person's card");
     card.$("done").fire("click");
+    await advance(500);                               // past the second tap of a double tap on Done
     frame();
     tap();
     card.disconnectedCallback();
@@ -1117,6 +1121,169 @@ export async function engineChecks(src, T) {
     await mount(card);
     await advance(400);
     ok(!card.$("scrim").classList.contains("open"), "a tap made before the card left the page does not open a card on the new one");
+    done(card);
+  }
+  // A finger or the mouse going down on the open card, which a browser sends before any click there.
+  function press1(card) { card.$("scrim").fire("pointerdown", { target: card.$("done") }); }
+  // A child taps twice. The second tap, however late, reads nothing and closes nothing: the card
+  // opens once with its letter on it, and the helper is emptied by the first real Done.
+  for (const [what, second] of [
+    ["the same creature, 150 ms on", { wait: 150, at: "Alex" }], ["another creature, 150 ms on", { wait: 150, at: "Sky" }], ["the School, 150 ms on", { wait: 150, key: "school" }],
+    ["the backdrop, 400 ms on", { wait: 400, fire: ["scrim", "pointerdown"] }], ["Done, 900 ms on", { wait: 900, done: true }], ["Got it, 400 ms on", { wait: 400, got: true }]]) {
+    C.now = NOON;
+    const id = "input_text.letter_alex", st = BASE_STATES();
+    st[id] = { state: "Parent 1|Coats on", last_changed: "2026-10-26T11:58:00Z" };
+    const hass = fakeHass(st);
+    const ppl = PEOPLE.map(function (p) { return Object.assign({}, p, p.name === "Alex" ? { letter: id } : p.name === "Sky" ? { school: true } : {}); });
+    const card = await boot({ people: ppl, sensors: { weather: "weather.home" } }, hass);
+    await advance(1600);
+    person(card, "Alex").letter = card.dbg.LETTER.queue.shift();      // before a frame: the postie would take it
+    frame();
+    const tap = function (name) { const t = person(card, name); card.$("world").fire("pointerdown", { clientX: t.x, clientY: t.y - t.r * 0.9 }); };
+    tap("Alex");
+    await advance(second.wait);
+    if (second.at) tap(second.at);
+    else if (second.key) key(card, second.key).fire("click");
+    else if (second.got) { press1(card); card.$("lists").fire("click", { target: { className: "pgot" }, detail: 1 }); }
+    else if (second.done) { press1(card); card.$("done").fire("click", { detail: 1 }); }
+    else card.$(second.fire[0]).fire(second.fire[1]);
+    await advance(600);
+    ok(card.$("scrim").classList.contains("open") && card.$("who").textContent === "Alex" && /Coats on/.test(text(card, "lists")), "a second tap on " + what + ": Alex's card is up with the letter on it");
+    eq(sets(hass, id).length, 0, "a second tap on " + what + ": the letter is not cleared");
+    await advance(500);
+    card.$("done").fire("click");
+    await flush();
+    ok(!card.$("scrim").classList.contains("open"), "a second tap on " + what + ": Done then closes the card");
+    eq(sets(hass, id).map(function (c) { return c.data.value; }), [""], "a second tap on " + what + ": and clears the letter, once");
+    done(card);
+  }
+  // Enter twice on a person's key button is the same double tap.
+  {
+    C.now = NOON;
+    const id = "input_text.letter_alex", st = BASE_STATES();
+    st[id] = { state: "Parent 1|Coats on", last_changed: "2026-10-26T11:58:00Z" };
+    const hass = fakeHass(st);
+    const card = await boot({ people: PEOPLE.map(function (p) { return p.name === "Alex" ? Object.assign({ letter: id }, p) : p; }), sensors: { weather: "weather.home" } }, hass);
+    await advance(1600);
+    person(card, "Alex").letter = card.dbg.LETTER.queue.shift();      // before a frame: the postie would take it
+    frame();
+    key(card, "p:Alex").fire("click");
+    await advance(200);
+    key(card, "p:Alex").fire("click");
+    await advance(400);                               // a second open of its own would be up by 520 ms
+    ok(card.$("scrim").classList.contains("open") && /Coats on/.test(text(card, "lists")) && sets(hass, id).length === 0, "Enter twice on a person's button opens the card with the letter, uncleared");
+    card.$("lists").fire("click", { target: { className: "pgot" }, detail: 0 });
+    await flush();
+    eq(sets(hass, id).length, 1, "Tab to Got it and Enter clears it at once, however soon: focus opened on Done, so that is no double press");
+    done(card);
+  }
+  // The other ways one press too many reached the letter: held down, and twice on Done.
+  {
+    C.now = NOON;
+    const id = "input_text.letter_alex", st = BASE_STATES();
+    st[id] = { state: "Parent 1|Coats on", last_changed: "2026-10-26T11:58:00Z" };
+    const hass = fakeHass(st);
+    const card = await boot({ people: PEOPLE.map(function (p) { return p.name === "Alex" ? Object.assign({ letter: id }, p) : p; }), sensors: { weather: "weather.home" } }, hass);
+    await advance(1600);
+    person(card, "Alex").letter = card.dbg.LETTER.queue.shift();      // before a frame: the postie would take it
+    frame();
+    const up = function () { return card.$("scrim").classList.contains("open") && card.$("who").textContent === "Alex"; };
+    const tap = function () { const t = person(card, "Alex"); card.$("world").fire("pointerdown", { clientX: t.x, clientY: t.y - t.r * 0.9 }); };
+    const enter = function (repeat) { let stopped = false; card.sr.wrap.fire("keydown", { key: "Enter", repeat: repeat, preventDefault: function () { stopped = true; }, stopPropagation: function () {} }); return stopped; };
+    eq([enter(false), enter(true)], [false, true], "Enter presses a button once, however long it is held");
+    tap();
+    await advance(1500);
+    card.$("done").fire("click", { detail: 1 });
+    card.$("lists").fire("click", { target: { className: "pgot" }, detail: 1 });
+    await flush();
+    ok(up() && sets(hass, id).length === 0, "a finger held on Alex until the card is up, then lifted over Done or Got it, reads nothing");
+    press1(card);
+    card.$("done").fire("click", { detail: 1 });
+    await flush();
+    ok(!up() && sets(hass, id).length === 1, "a tap that began on Done is a tap on Done");
+    await advance(150);
+    tap();
+    key(card, "p:Alex").fire("click");
+    await advance(400);
+    ok(!up(), "the second tap of a double tap on Done does not open the card of whoever is behind it");
+    tap();
+    await advance(400);
+    ok(up(), "and the next tap does");
+    done(card);
+  }
+  // Under the date: the next thing and what is on all day, then tomorrow once today is done.
+  {
+    const TUE = "2026-10-27", cals = { "calendar.alex": [timed("Dentist", DAY, "15:00"), timed("Swimming", TUE, "09:40")], "calendar.house": [allDay("Bin day", DAY)], "calendar.sky": [allDay("PE kit", TUE)] };
+    C.now = NOON;
+    const hass = fakeHass(BASE_STATES());
+    hass.answer = route(cals);
+    const card = await boot({ people: PEOPLE, sensors: { weather: "weather.home" } }, hass);
+    frame();
+    eq(text(card, "next"), "<span>Next: <b>15:00</b> Alex, Dentist</span> <span>All day: Bin day</span>", "bin day is on the Next line on the day, after the next thing");
+    await advance(3 * 3600000 + 60000);
+    frame();
+    eq(text(card, "next"), "<span>Today: Bin day</span> <span>Tomorrow: Sky, PE kit \u00b7 <b>09:40</b> Alex, Swimming</span>", "once the last thing has begun, it is tomorrow's");
+    ok(/-webkit-line-clamp: 2;/.test(rule(card, ".fd.compact #next") || ""), "under 1100 px the Next line stops at two rows, clear of the name tags");
+    done(card);
+  }
+  // The plane's banner says "Tomorrow" of tomorrow's dentist, and stops at midnight.
+  {
+    const TUE = "2026-10-27", said = [], make = globalThis.document.createElement;
+    globalThis.document.createElement = function (tag) {
+      const e = make(tag);
+      if (tag === "canvas") e.getContext("2d").fillText = function (s) { said.push(String(s)); };
+      return e;
+    };
+    try {
+      C.now = local(2026, 10, 26, 23, 58);
+      const hass = fakeHass(BASE_STATES());
+      hass.answer = route({ "calendar.alex": [timed("Dentist", TUE, "09:40")] });
+      const card = await boot({ people: PEOPLE, sensors: { weather: "weather.home" } }, hass);
+      frame(); frame();
+      ok(said.indexOf("Tomorrow 09:40") >= 0, "before midnight the plane tows Tomorrow 09:40");
+      said.length = 0;
+      await advance(3 * 60000);
+      frame(); frame();
+      ok(said.indexOf("09:40") >= 0 && said.indexOf("Tomorrow 09:40") < 0, "after midnight the same event is on the banner without Tomorrow");
+      done(card);
+    } finally { globalThis.document.createElement = make; }
+  }
+  // A resize rebuilds the village. The postie on the road goes with it, so his letter is back at
+  // the post office and he sets out again: once, whatever he was doing when it happened.
+  {
+    C.now = NOON;
+    const id = "input_text.letter_alex", st = BASE_STATES();
+    st[id] = { state: "Parent 1|Coats on", last_changed: "2026-10-26T11:58:00Z" };
+    const hass = fakeHass(st);
+    const card = await boot({ people: PEOPLE.map(function (p) { return p.name === "Alex" ? Object.assign({ letter: id }, p) : p; }), sensors: { weather: "weather.home" } }, hass);
+    const wrap = card.sr.wrap, ro = ROS[ROS.length - 1], alex = person(card, "Alex"), Q = card.dbg.LETTER.queue;
+    const run = function (stop) { for (let i = 0; i < 6000; i++) { if (stop()) return true; frame(); } return false; };
+    const resize = function (w) { wrap.clientWidth = w; ro.cb(); };
+    await advance(1600);
+    const queued = function () { return card.dbg.LETTER.queue.length; };
+    eq(queued(), 1, "a letter is at the post office");
+    ok(run(function () { return queued() === 0; }), "the postie sets out with it");
+    resize(1200);
+    eq([queued(), !!alex.letter], [1, false], "a resize with him on the road: the letter is back at the post office");
+    ok(run(function () { return !!alex.letter; }) && alex.letter.text === "Coats on", "and he brings it on the next run, without a reload");
+    resize(1280);
+    eq(queued(), 0, "a resize on his way home does not send the delivered letter again");
+    done(card);
+  }
+  // Bedtime with the postie out: he takes the letter back. A resize then finds it there, once.
+  {
+    C.now = NOON;
+    const id = "input_text.letter_alex", st = BASE_STATES();
+    st[id] = { state: "Parent 1|Coats on", last_changed: "2026-10-26T11:58:00Z" };
+    const card = await boot({ people: PEOPLE.map(function (p) { return p.name === "Alex" ? Object.assign({ letter: id }, p) : p; }), sensors: { weather: "weather.home" } }, fakeHass(st));
+    const wrap = card.sr.wrap, ro = ROS[ROS.length - 1], queued = function () { return card.dbg.LETTER.queue.length; };
+    await advance(1600);
+    for (let i = 0; i < 6000 && queued(); i++) frame();
+    C.now = local(2026, 10, 26, 22, 0);
+    for (let i = 0; i < 6000 && !queued(); i++) frame();
+    eq([queued(), !!person(card, "Alex").letter], [1, false], "at bedtime the postie takes an undelivered letter back");
+    wrap.clientWidth = 1200; ro.cb();
+    eq(queued(), 1, "and a resize then leaves one of it at the post office, not two");
     done(card);
   }
   // The bell (announcement_sound) gets an AudioContext on its first ring; stop() closes it.

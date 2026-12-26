@@ -1,4 +1,4 @@
-import { DEFAULTS, LOOKS, LOOK_TG, PALETTE, ACCESSORIES, SCENES, normalize, rgbHex, clone } from "./config.js";
+import { DEFAULTS, LOOKS, LOOK_TG, PALETTE, ACCESSORIES, SCENES, normalize, v1Cast, rgbHex, clone } from "./config.js";
 import { CREATURES, CREATURE } from "./creatures/index.js";
 import { SCENE_LIST, SCENE_BY_ID } from "./scenes/index.js";
 import { TILE_ICONS, MAX_TILES, TILE_DEFAULTS, thresholdText, parseThresholdText, hexOf } from "./extras.js";
@@ -79,17 +79,18 @@ function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 function calendarCast(people) {
   return people.some(function (p) { const v = p && (p.calendar != null ? p.calendar : p.calendars); return v != null && v !== "" && [].concat(v).length > 0; });
 }
-// The birthdays and anniversary the card goes by, picked as normalize() picks them. They are
-// the config's own, else a v1.0.0 cast's defaults. A cast with calendars has no default
-// birthdays, and its default anniversary is the first two names, which follows a rename by
-// itself (null).
+// The birthdays and anniversary an edit starts from. They are the config's own, else a v1.0.0
+// cast's defaults. A cast with calendars and the first-run demo (v1Cast) have no default
+// birthdays, so none of the demo cast's is ever saved as a real person's, and their default
+// anniversary is the first two names, which follows a rename by itself (null).
+function ownDates(c, people) { return calendarCast(people) || !v1Cast(c); }
 function birthdaysOf(c, people) {
   const d = isMap(c.dates) ? c.dates : {};
-  return d.birthdays !== undefined ? (isMap(d.birthdays) ? d.birthdays : {}) : calendarCast(people) ? {} : DEFAULTS.dates.birthdays;
+  return d.birthdays !== undefined ? (isMap(d.birthdays) ? d.birthdays : {}) : ownDates(c, people) ? {} : DEFAULTS.dates.birthdays;
 }
 function anniversaryOf(c, people) {
   if (Array.isArray(c.anniversary)) return c.anniversary;
-  return c.anniversary === undefined && !calendarCast(people) ? DEFAULTS.anniversary : null;
+  return c.anniversary === undefined && !ownDates(c, people) ? DEFAULTS.anniversary : null;
 }
 function sensorSchema(withWeek) {
   const s = SENSOR_FIELDS.map(function (f) { return entityField(f[0], f[1]); });

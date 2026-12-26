@@ -146,17 +146,28 @@ letters.js|s/if (p.kind === "unavailable") { out.bad.push/if (p.kind === "unavai
 config.js|s/  if (!\/^(input_text/  if (false \&\& !\/^(input_text/|a sensor is accepted as a letter helper
 config.js|s/if (twin) throw/if (false) throw/|two people share one letter helper
 config.js|s/if (p.letter .. p.letter === out.sensors.letter)/if (false)/|a person's helper can be the postie's
-config.js|s/birthdaysConf(calendarMode ? raw.dates .. raw.dates.birthdays :/birthdaysConf(calendarMode ? (raw.dates ? out.dates.birthdays : {}) :/|dates without birthdays brings the demo cast's to a cast with calendars
+config.js|s/let bdays = calendarMode ? raw.dates .. raw.dates.birthdays :/let bdays = calendarMode ? (raw.dates ? out.dates.birthdays : {}) :/|dates without birthdays brings the demo cast's to a cast with calendars
 config.js|s/if (!md .*MONTH_DAYS\[+md\[1\] - 1\])/if (false)/|a birthday with a year in it is accepted
 config.js|s/+md\[2\] > MONTH_DAYS\[+md\[1\] - 1\]/+md[2] > 31/|02-30 is accepted as a birthday
 config.js|s/birthday\/.test(id); });/birthday\/.test(id) + 1; });/|the first-run stub hands every calendar out
 config.js|s/{ weather: weather, week: null }/{ weather: weather }/|with no calendar handed out, demo off reads sensor.family_week
+config.js|s/sensors: cals.length ? { weather: weather, week: null } : { week: null } }/sensors: cals.length ? { weather: weather, week: null } : {} }/|demo off with no calendars in Home Assistant saves the demo birthdays as real ones
+config.js|s/(c.demo !== true \&\& s.week === undefined)/c.demo !== true/|demo off before a calendar is picked saves the demo birthdays as real ones
+data.js|s/new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)), out = \[\]/new Date(+d + 864e5)), out = []/|the Next line skips tomorrow on the eve of the clocks going forward
+card.js|s/^\(.fd.compact #next {.*\)-webkit-line-clamp: 2;/\1/|a long Next line runs down over the village on a narrow card
+data.js|s/  var up = once(events.filter(\(.*\)));$/  var up = events.filter(\1);/|a parents evening on two calendars is put down to one parent on the day
+engine/engine.js|s/if (!SETTLING \&\& !(HELD \&\& e.detail)) closeCard(); }/if (!SETTLING) closeCard(); }/|a finger held on a creature and lifted over Done closes the card unread
+engine/engine.js|s/if (!((SETTLING .. HELD) \&\& e.detail) \&\& e.target/if (!(SETTLING \&\& e.detail) \&\& e.target/|a finger held on a creature and lifted over Got it clears the letter
+engine/engine.js|s/{ HELD = false; if (!SETTLING/{ if (!SETTLING/|after a tap on a creature, no tap on Done ever closes its card
+engine/engine.js|s/^    if (e.key === "Enter" \&\& e.repeat) .*$//|Enter held down opens the card and then presses Done
+engine/engine.js|s/    if (openThing .. SHUT) return;$/    if (openThing) return;/;s/if (openThing \(..\) OPENING .. SHUT) return;/if (openThing \1 OPENING) return;/|the second tap on Done opens the card of whoever stands behind it
+engine/engine.js|s/setTimeout(function () { SHUT = 0; }, 400)/1/|once a card has shut, no tap opens another
 editor.js|s/if (bd) c.dates = /if (false) c.dates = /|a birthday typed in the editor is never written
 editor.js|s/if (has(bdays, from)) {/if (false) {/|a rename in the editor orphans the birthday
 editor.js|s/if (ann .. ann.indexOf(from) >= 0)/if (false)/|a rename in the editor orphans the anniversary entry
 editor.js|s/shown.key = prev\[i\] .. people.some/shown.key = false \&\& people.some/|a name typed through another person's shows and carries their birthday
 editor.js|s/key = to !== from .. !taken(to) .. !taken(from) ? to : from/key = to !== from ? to : from/|a name typed through another person's takes their birthday
-editor.js|s/ : calendarCast(people) ? {} : DEFAULTS.dates.birthdays;/ : {};/|renaming a v1.0.0 default person orphans the demo birthday
+editor.js|s/ : ownDates(c, people) ? {} : DEFAULTS.dates.birthdays;/ : {};/|renaming a v1.0.0 default person orphans the demo birthday
 editor.js|s/, i === n - 1 .. n > 1), function (d)/, false), function (d)/|the household's row asks adult or kid, school and accessories
 editor.js|s/if ("accessories" in d) {/if (true) {/|an edit to the household drops the accessories YAML gave it
 editor.js|s/if ("role" in d) {/if (true) {/|an edit to the household drops the adult flag YAML gave it
@@ -185,7 +196,7 @@ popup.js|s/if (calBad.length) foot.push(/if (false) foot.push(/|the foot does no
 calendar.js|s/? "failed" : "ok";/? "ok" : "ok";/|one of a person's calendars down reads as a free day
 data.js|s/d - data.weekAt > WEEK_STALE) st = /d - data.weekAt > 10 * WEEK_STALE) st = /|a week hours old is not flagged stale
 popup.js|s/(raw ? what : esc(what))/(raw ? what : what)/|card rows stop escaping titles
-engine/engine.js|s/esc(up\[0\].what)/up[0].what/|the Next line stops escaping titles
+data.js|s/e.who + ", ") + esc(e.what); }/e.who + ", ") + e.what; }/|the Next line stops escaping titles
 engine/engine.js|s/if (s \&\& String(s.state) !== l.was) return;//|closing a card empties a shared letter that landed while it was up
 engine/engine.js|s/if (!s .. String(s.state) !== c.expect) return;/if (!s) return;/|closing a card empties a per-person letter that landed while it was up
 engine/engine.js|s/return h.callService("input_text", "set_value", { entity_id: SENSORS.letter, value: "" });/return;/|closing a card never empties the shared helper
@@ -252,7 +263,24 @@ calendar.js|s/  if (evs.length \&\& !read) throw/  if (false) throw/|a calendar 
 popup.js|s/  if (calHealth === "ok" \&\& data.weekAt \&\& v.now - data.weekAt > WEEK_STALE) calHealth = "stale";//|a v1.0.0 week hours old reads Free today on an empty day
 popup.js|s/var flags = house ? /var flags = name === "House" ? /|a household not called House loses its flags
 popup.js|s/    return house .. v.config.sourceOwner/    return name === "House" ? true : v.config.sourceOwner/|a household not called House loses the sources that could not be checked
-engine/engine.js|s/esc(up\[0\].who === HOUSEHOLD ? ""/esc(up[0].who === "House" ? ""/|the Next line names a household not called House
+data.js|s/esc(e.who === household ? ""/esc(e.who === "House" ? ""/|the Next line names a household not called House
+data.js|s/  if (all.length) out.push(line(up.length.*$//|bin day is not under the date on the day
+data.js|s/  if (!up.length \&\& show.length) out.push(line("Tomorrow: ".*$//|a day with nothing left does not say what is on tomorrow
+data.js|s/return e.day === tm \&\& !e.cont; }/return e.day === tm; }/|the second day of a trip is news under the date
+data.js|s/      else if (was.who !== e.who) was.who = household;/      else if (false) return;/|an event on two people's calendars is put down to one of them
+engine/engine.js|s/if (openThing .. OPENING \(..\) SHUT) return;/if (openThing \1 SHUT) return;/|a double tap opens the card twice and clears the letter unread
+engine/engine.js|s/if (!SETTLING \&\& e.target === \$("scrim")) closeCard();/if (e.target === $("scrim")) closeCard();/|the second tap of a slow double tap closes the card on a letter nobody has read
+engine/engine.js|s/if (!((SETTLING .. HELD) \&\& e.detail) \&\& e.target/if (!(HELD \&\& e.detail) \&\& e.target/|the second tap of a slow double tap is taken for Got it
+engine/engine.js|s/if (!((SETTLING .. HELD) \&\& e.detail) \&\& e.target/if (!SETTLING \&\& e.target/|Tab to Got it and Enter, straight after opening a card, does nothing
+engine/engine.js|s/if (!SETTLING \&\& !(HELD \&\& e.detail)) closeCard(); }/if (!(HELD \&\& e.detail)) closeCard(); }/|the second tap of a slow double tap is taken for Done
+engine/engine.js|s/setTimeout(function () { SETTLING = 0; }, SETTLE);/setTimeout(function () {}, SETTLE);/|a card a tap opened never closes again
+engine/engine.js|s/ + "." + ymd(now()) : "";.*$/ : "";/|the plane still says Tomorrow after midnight
+engine/engine.js|s/    POSTIE.busy = false; POSTIE.letter = null;$//|a resize with the postie out stops the post until a reload
+engine/engine.js|s/    if (POSTIE.letter .. !POSTIE.letter.gone) LETTER.queue.unshift(POSTIE.letter);$//|a resize loses the letter the postie was carrying
+engine/engine.js|s/LETTER.queue.unshift(run.letter); POSTIE.letter = null; return; }/LETTER.queue.unshift(run.letter); return; }/|a letter taken back at dusk is delivered twice after a resize
+engine/engine.js|s/run.st = "back"; POSTIE.letter = null;$/run.st = "back";/|a delivered letter is delivered again after a resize
+editor.js|s/return calendarCast(people) .. !v1Cast(c); }/return calendarCast(people); }/|renaming the demo cast saves the demo birthdays as real ones
+config.js|s/if (bdays === DEFAULTS.dates.birthdays \&\& !v1Cast(raw)) {/if (false) {/|the renamed demo counts down to people who are not in it
 data.js|s/if (tt \&\& tt.status === "ok" \&\& tt.lessons.length) return true;/if (tt \&\& tt.status === "ok") return true;/|a timetable day with no lessons sends the child to school
 popup.js|s/    if (lunchFor(v, name, x).status !== "closed" .*$/    return x; }/|a Friday's next lunch is a closed Monday, not Tuesday's menu
 engine/engine.js|s/ e.cont .. !e.start) continue;/ !e.start) continue;/|the day after a late shift walks the creature out at the time it started
